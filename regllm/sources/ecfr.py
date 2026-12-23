@@ -49,7 +49,7 @@ MIN_INTERVAL = 1.0
 _TEXT_TAGS = {"P", "FP"}
 _SKIP_TAGS = {"HEAD", "CITA", "SECAUTH", "AUTH", "SOURCE", "EDNOTE", "FTNT", "HD1", "HED"}
 _HEAD_RE = re.compile(r"^§+\s*(?P<num>\S+)\s*(?P<title>.*?)\.?$")
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 
 # (title, first part, last part) -> regulator. Used only to label provisions;
 # pass ``regulator=`` in a selection to override.
