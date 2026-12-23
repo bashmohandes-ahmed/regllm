@@ -1,6 +1,6 @@
 import dataclasses
 
-from regllm.checks import run_checks, check_no_placeholders
+from regllm.checks import check_no_placeholders, run_checks
 from regllm.generate import TemplateGenerator
 from tests.conftest import make_provision
 
