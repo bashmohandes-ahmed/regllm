@@ -13,6 +13,7 @@ All notable changes to this project are recorded here.
 
 ### Fixed
 
+- A provision whose jurisdiction or language code ends in a newline ("US\n") is rejected instead of being stored with the newline (#137).
 - eCFR `--select` rejects a key given twice (part=240,part=241) and a title outside 1 to 50, instead of keeping the last value or failing later at the server (#163).
 - `--closed-book` now applies to scenario records from the optional model step too; before, they always included the provision text (#141).
 - `regllm fetch` stops with an error when `<source>.jsonl` from an earlier fetch is already in the output folder, instead of replacing it silently. Pass `--overwrite` to replace it, or use a different `-o` folder to keep both (#161).
@@ -194,6 +195,5 @@ All notable changes to this project are recorded here.
 
 ### Fixed
 
-- A provision whose jurisdiction or language code ends in a newline ("US\n") is rejected instead of being stored with the newline (#137).
 - Local sources skip files inside hidden folders (such as
   `.ipynb_checkpoints`) and README files in any letter case (#9).
