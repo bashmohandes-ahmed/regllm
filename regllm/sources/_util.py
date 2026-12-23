@@ -214,7 +214,7 @@ def iter_blocks(lines: list[str], start: re.Pattern[str]) -> Iterator[tuple[re.M
 _ARABIC = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufeff]")
 _JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
 _LETTER = re.compile(r"[^\W\d_]")
-_ISO_639_1 = re.compile(r"^[a-z]{2}$")
+_ISO_639_1 = re.compile(r"^[a-z]{2}\Z")
 
 
 def detect_language(text: str, latin: str = "en") -> str:
