@@ -194,5 +194,6 @@ All notable changes to this project are recorded here.
 
 ### Fixed
 
+- A provision whose jurisdiction or language code ends in a newline ("US\n") is rejected instead of being stored with the newline (#137).
 - Local sources skip files inside hidden folders (such as
   `.ipynb_checkpoints`) and README files in any letter case (#9).
