@@ -20,7 +20,7 @@ from regllm.text import word_tokens
 PLACEHOLDER_RE = re.compile(
     r"\[[^\]]*\b(?:detailed|placeholder|insert|todo|tbd|step \d+|description|explanation|"
     r"answer|analysis|example|scenario|comparison|how to)\b[^\]]*\]"
-    r"|\bTODO\b|\bTBD\b|lorem ipsum|\.\.\.\s*$",
+    r"|\bTODO\b|\bTBD\b|lorem ipsum|(?:\.\.\.|…)\s*$",
     re.IGNORECASE,
 )
 
