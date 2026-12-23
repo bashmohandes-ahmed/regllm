@@ -45,8 +45,8 @@ TASK_TYPES = ("qa", "compliance_check", "scenario", "definition", "comparison")
 SPLITS = ("train", "eval")
 MESSAGE_ROLES = ("system", "user", "assistant")
 
-_JURISDICTION_RE = re.compile(r"^[A-Z]{2,8}$")
-_LANGUAGE_RE = re.compile(r"^[a-z]{2}$")
+_JURISDICTION_RE = re.compile(r"^[A-Z]{2,8}\Z")
+_LANGUAGE_RE = re.compile(r"^[a-z]{2}\Z")
 _WS_RE = re.compile(r"\s+")
 
 
