@@ -1,6 +1,6 @@
 import dataclasses
 
-from regllm.checks import run_checks
+from regllm.checks import run_checks, check_no_placeholders
 from regllm.generate import TemplateGenerator
 from tests.conftest import make_provision
 
@@ -58,6 +58,24 @@ def test_short_prompt_rejected(provision):
     assert report.failure_counts()["min_length"] == 1
     _, fails = report.failed[0]
     assert any(f.check == "min_length" and "prompt is too short" in f.detail for f in fails)
+
+
+def test_trailing_three_full_stops_rejected(provision):
+    (r, *_) = _records(provision)
+    bad = dataclasses.replace(r, reference="The firm shall notify the regulator...")
+    assert check_no_placeholders(bad, [provision]) is not None
+
+
+def test_trailing_unicode_ellipsis_rejected(provision):
+    (r, *_) = _records(provision)
+    bad = dataclasses.replace(r, reference="The firm shall notify the regulator…")
+    assert check_no_placeholders(bad, [provision]) is not None
+
+
+def test_mid_sentence_unicode_ellipsis_allowed(provision):
+    (r, *_) = _records(provision)
+    ok = dataclasses.replace(r, reference="The firm shall … notify the regulator.")
+    assert check_no_placeholders(ok, [provision]) is None
 
 
 def test_short_reference_rejected(provision):
