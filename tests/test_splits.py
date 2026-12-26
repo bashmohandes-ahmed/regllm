@@ -87,6 +87,21 @@ def test_crosswalk_chain_lands_in_one_split():
         assert set(_splits(records)) == {"train", "eval"}
 
 
+def test_crosswalk_chain_through_uncited_provision_lands_in_one_split():
+    # Links A-B, B-C, but no kept record cites B: connectivity comes from
+    # the full validated crosswalk, so A and C still split together.
+    citations = ["A", "C", "D", "E", "F", "G", "H", "I"]
+    for fraction in (0.1, 0.25, 0.5, 0.75, 0.9):
+        records = [_rec(i, citation=c) for i, c in enumerate(citations, start=1)]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            assign_splits(records, fraction, crosswalk=_crosswalk(("A", "B"), ("B", "C")))
+        by_provision = _provision_splits(records)
+        assert "B" not in by_provision
+        assert by_provision["A"] == by_provision["C"]
+        assert set(_splits(records)) == {"train", "eval"}
+
+
 def test_crosswalk_split_is_deterministic_whatever_the_order():
     citations = [f"P{i}" for i in range(12)]
     pairs = [("P0", "P1"), ("P1", "P2"), ("P4", "P5")]

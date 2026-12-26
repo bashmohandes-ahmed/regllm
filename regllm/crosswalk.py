@@ -331,23 +331,26 @@ def connected_groups(
     """Connected groups of provisions joined by crosswalk links.
 
     Links are treated as undirected, so a chain A-B, B-C puts A, B and C in
-    one group even though A and C are not linked directly. When
-    ``provision_ids`` is given, only those provisions are grouped: a link to
-    a provision outside the set does not pull it in, and provisions in the
-    set with no link to another member form a group of one. Without it, the
-    groups cover every provision named by a link.
+    one group even though A and C are not linked directly. Connectivity is
+    always computed over the full crosswalk first. When ``provision_ids``
+    is given, each resulting group is then restricted to those provisions:
+    the chain above restricted to A and C (B absent, e.g. no kept record
+    cites it) still groups A with C, while B itself is not returned.
+    Provisions in the set with no link to another member form a group of
+    one. Without ``provision_ids``, the groups cover every provision named
+    by a link.
 
     Each group is sorted, and the groups are ordered largest first (then by
     their members), so the result does not depend on link order.
     """
-    if provision_ids is None:
-        ids = {
-            provision_id
-            for link in crosswalk.links
-            for provision_id in (link.source_provision_id, link.target_provision_id)
-        }
-    else:
-        ids = set(provision_ids)
+    restrict_to = None if provision_ids is None else set(provision_ids)
+    ids = {
+        provision_id
+        for link in crosswalk.links
+        for provision_id in (link.source_provision_id, link.target_provision_id)
+    }
+    if restrict_to is not None:
+        ids |= restrict_to
 
     parent = {provision_id: provision_id for provision_id in ids}
 
@@ -361,15 +364,18 @@ def connected_groups(
 
     for link in crosswalk.links:
         source, target = link.source_provision_id, link.target_provision_id
-        if source in ids and target in ids:
-            source_root, target_root = find(source), find(target)
-            if source_root != target_root:
-                # Keep the smaller id as root so grouping is deterministic
-                # whatever order the links arrive in.
-                parent[max(source_root, target_root)] = min(source_root, target_root)
+        source_root, target_root = find(source), find(target)
+        if source_root != target_root:
+            # Keep the smaller id as root so grouping is deterministic
+            # whatever order the links arrive in.
+            parent[max(source_root, target_root)] = min(source_root, target_root)
 
     groups: dict[str, list[str]] = {}
     for provision_id in ids:
+        if restrict_to is not None and provision_id not in restrict_to:
+            # Connectivity through this provision still counts (above); it
+            # just is not itself part of the returned groups.
+            continue
         groups.setdefault(find(provision_id), []).append(provision_id)
     return sorted(
         (tuple(sorted(members)) for members in groups.values()),

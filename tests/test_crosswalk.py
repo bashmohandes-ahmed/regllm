@@ -88,6 +88,9 @@ def test_connected_groups_chain_and_filter() -> None:
     # Restricting to a provision set drops outside provisions and keeps
     # unlinked members as groups of one.
     assert connected_groups(crosswalk, ["A", "B", "Z"]) == [("A", "B"), ("Z",)]
+    # Connectivity is computed over the full crosswalk before restricting:
+    # with B absent from the set, A and C are still one group through B.
+    assert connected_groups(crosswalk, ["A", "C", "Z"]) == [("A", "C"), ("Z",)]
     assert connected_groups(crosswalk, []) == []
 
 
