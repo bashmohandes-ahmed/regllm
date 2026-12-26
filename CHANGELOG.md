@@ -6,13 +6,51 @@ All notable changes to this project are recorded here.
 
 ### Added
 
+- With `--crosswalk`, the default `citation` split treats each connected group of crosswalk-linked provisions as one unit: the whole group goes to train or the whole group to eval (deterministically, by a stable hash of the group; unlinked provisions keep their per-provision split), so a cross-jurisdiction record citing linked provisions never leaks across the split. The build summary reports the largest connected group, the build warns when keeping groups together puts the eval share of provisions far from `--eval-fraction`, and combining `--crosswalk` with `--split-by time` or `group:<field>` warns that those splits can still put linked provisions on opposite sides (#64).
+- `regllm/crosswalk.py` plus `--crosswalk FILE` on `regllm build` and `regllm validate` to load human-written YAML/JSON cross-jurisdiction crosswalks, validate provision IDs, distinct jurisdictions, allowed relations, and ISO dates with file/line errors, store both-side hashes in `crosswalk.json`, and flag stale links when a provision's text changes (#61).
+- `--source au-frl` fetches Australian Commonwealth law from the Federal Register of Legislation (`--select C2004A00818`, optional `--date` for the compilation in force that day), one provision per section, cited like `Corporations Act 2001 (Cth) s 911A`. Its position is `ships` with the register's prescribed CC BY 4.0 attribution. `CC-BY-4.0` is now a shipping licence, so documents the `lexcore` source reads under it ship too (#164).
+- When a record's citations span two or more jurisdictions, the citation score is the minimum of the per-jurisdiction citation recall, so an answer that cites only one side no longer scores well. `regllm build` marks such records with `metadata["citation_jurisdictions"]`, hand-written records may set it, and every exported grader applies the same rule. Scores and exported rows of single-jurisdiction records are unchanged (#66).
+- `regllm build --records-from DIR` imports finished JSONL records through corpus checks, position labelling and split assignment, with input origin metadata. Python callers can provide a `RecordSource` instead of running generators (#78).
+- Records can be labelled as human-written with `generator: human` or `human:<role>`. The grounding threshold is set per generator kind with `--grounding-threshold KIND=SHARE` on `build` and `validate`, or `BuildConfig.grounding_thresholds`; `human` defaults to 0 (no minimum), `template` (0.6) and `llm` (0.3) are unchanged, and the build summary prints the thresholds used (#82).
+- Compliance checks accept explicit verdict labels in metadata; local and exported graders support multi-label decisions and the verdict gate (#80).
+- Local provision files (Markdown front matter, JSON and JSONL) can set an optional ISO 8601 `timestamp` on a provision, stored in `provisions.jsonl` and validated with the same extended rule as `--split-at` (unquoted YAML dates load as text, as for `retrieved_at`). `regllm build` copies it into `metadata["timestamp"]` on every record generated from that provision, so `--split-by time` works on a folder of dated local files; a record citing several provisions gets the latest date only when every cited provision has one, and the key is left unset when any cited provision has no date or the dates mix timezone-aware and naive values. An existing `metadata["timestamp"]` is never overwritten. No built-in source fills a provision's `timestamp` today; local provision files can set it (#196).
+- `regllm export --to pydantic-evals` writes the eval split as a Pydantic Evals `Dataset` file and `RegllmScore`, an `Evaluator` that scores exactly like `regllm.graders.grade`, so a Pydantic AI agent can be scored with `dataset.evaluate(...)` (#175).
+- `regllm build --split-by time|group:<field>` assigns train/eval splits in `metadata["timestamp"]` order (with `--split-at DATE` or an `--eval-fraction` quantile that never splits equal timestamps, warning when tied timestamps push the eval share far from the requested fraction) or keeps every record sharing a `metadata[<field>]` value in the same split. `time` and custom `group:` fields apply only to records that already carry that metadata key (no built-in source fills a provision's `timestamp` today; built-in group keys are `instrument` and `template`), and unlike the default `citation` split they do not keep the per-provision guarantee: the same provision can appear in both train and eval. Timestamps use the same extended ISO 8601 forms on Python 3.10 to 3.13, rejecting date-only values with `Z` or an offset and Python 3.11+ forms such as `20240101`; a blank group field and a malformed `--split-at` (checked when `BuildConfig` is created, before generation) fail clearly, as do missing or malformed timestamps and group fields, empty splits and a single group; the default citation split is unchanged (#81).
 - The README quickstart includes the uv install and `git clone` steps, and explains why the sample answers score 0.497 (#171).
 - Compliance-check grading can score a wrong Yes/No verdict as 0 with `--verdict-gate` (#174).
 - The README documents the `regllm build` options `--templates`, `--closed-book`, `--eval-fraction` and `--max-items`, and that the train/eval split is per provision (#158).
-- South Korea, Australia and New Zealand are on the jurisdiction roadmap as Planned (not supported): README.md and docs/legal-positions.md set out what regllm would fetch, what it would read only from your copies, and the legal basis for each source (#164, #165, #166).
+- South Korea and New Zealand, and the APRA and ASIC websites, are on the jurisdiction roadmap as Planned (not supported): README.md and docs/legal-positions.md set out what regllm would fetch, what it would read only from your copies, and the legal basis for each source (#164, #165, #166).
 
 ### Fixed
 
+- User-supplied text, markdown and HTML files saved with a UTF-8 BOM keep their first provision (#246).
+- `text_ref` in the front matter of a markdown or text provision file works like it does in JSON: the referenced file is no longer read as a provision of its own.
+- Section headings with a lower-case letter suffix (Section 12a) are split into their own provision (#247).
+- `--source ecfr --date` rejects impossible calendar dates such as 2026-13-45 and 2026-02-30 before they can appear in source URLs (#162).
+- `regllm-tinker export`, the NeMo Gym installer and the AWS Nova Forge bundler print a one-line error instead of a traceback for a missing or empty records path (#185).
+- Graders decode a JSON-encoded single citation string instead of keeping its quotes (#237).
+- Record validation rejects whitespace-only model names after `llm:` (#225).
+- Upper-case `ARTICLE 1` and `SECTION 5` headings in user-supplied files are split into provisions like `Article 1` and `Section 5` (#226).
+- Record validation rejects boolean difficulty values instead of accepting True as difficulty 1 (#224).
+- `--law-text-ships` preserves law sentences starting with "Added", "Amended", "Replaced", "Inserted" or "Substituted" unless the word is followed by "by", while continuing to remove amendment notes (#227).
+- Offline EUR-Lex fetches with `--celex` skip unrelated filenames. Without a filter, the error identifies the offending file (#229).
+
+- Markdown files with bold or italic headings (**Article 1**) are split into provisions like plain text, and emphasis markers no longer end up in provision text.
+- `REGLLM_OFFLINE` accepts `1`, `true`, `yes`, `on` for offline mode and `0`, `false`, `no`, `off`, empty or unset for online mode, ignoring case and surrounding whitespace; other values now produce a clear error before a network source starts.
+- Preference exports reverse a verdict written in Markdown or quotes (`**Yes.**`, `"No."`) instead of skipping the record, matching what the grader accepts (#136).
+- `regllm eval` now extracts text from single content-part objects and lists of content parts instead of scoring their Python representation or an empty answer (#184).
+
+- The sentence splitter splits after a full stop inside a closing quote or bracket, as in "section 3(a)(4).” A broker shall ..." (#200).
+- Sentences such as "This means that ..." no longer produce a definition record for the term "This" (#182).
+- A file named directly with `--path` must have one of the source's accepted suffixes, as files in a `--path` folder already must. `--source mas` and `--source fca` therefore refuse a PDF (with the conversion help) or other unsupported file instead of reading it as text (#199).
+- The README written by the TRL exports loads only the files that `--split` wrote, so the snippet no longer points at a missing `eval.jsonl` or `train.jsonl` (#202).
+- `regllm export` refuses an output folder that is the folder holding the records, instead of writing there and suggesting the records be deleted (#203).
+- The sentence splitter no longer breaks after "U.S.C." and "C.F.R." in citations such as "15 U.S.C. Section 78o" (#181).
+- The `fetch` and `build` help now lists the `lexcore` source, and the help test asserts every source in the registry appears in the help (#183).
+- `RecordIndex.resolve` finds the record when the prompt is a single user message object, not only a list of messages (#187).
+- `--source uk-legislation --url` accepts upper-case hosts and explicit default ports (`:443`, `:80`), while still rejecting other hosts and ports (#188).
+- A `text:` key in Markdown front matter is used when the body is empty, and is an error when a body is also given, instead of being silently dropped (#186).
+- A provision whose jurisdiction or language code ends in a newline ("US\n") is rejected instead of being stored with the newline (#137).
 - eCFR `--select` rejects a key given twice (part=240,part=241) and a title outside 1 to 50, instead of keeping the last value or failing later at the server (#163).
 - `--closed-book` now applies to scenario records from the optional model step too; before, they always included the provision text (#141).
 - `regllm fetch` stops with an error when `<source>.jsonl` from an earlier fetch is already in the output folder, instead of replacing it silently. Pass `--overwrite` to replace it, or use a different `-o` folder to keep both (#161).
