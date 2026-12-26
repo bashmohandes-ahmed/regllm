@@ -187,7 +187,10 @@ crosswalk-linked provisions (links are undirected, so a chain A-B, B-C is one
 group, even when no kept record cites B) is hashed as a single unit: the
 whole group goes to train or the whole group to eval, so linked provisions
 never land on opposite sides and no cross-jurisdiction record leaks across
-the split. Provisions with no link keep
+the split. Co-citation does not merge independent groups: a record citing
+provisions from two unlinked groups does not pull those groups together, so
+they can still land on opposite sides, and that record goes to eval if any
+of its citations is held out. Provisions with no link keep
 their per-provision hash. The build summary reports the size of the largest
 connected group, and the build warns when keeping groups together puts the
 eval share of provisions far from `--eval-fraction`. The `time` and

@@ -102,6 +102,34 @@ def test_crosswalk_chain_through_uncited_provision_lands_in_one_split():
         assert set(_splits(records)) == {"train", "eval"}
 
 
+def test_crosswalk_co_citation_does_not_merge_independent_groups():
+    # Two independent groups, A-B and C-D, plus a fifth record citing A and
+    # C. Co-citation is not a crosswalk link, so it does not merge the
+    # groups: at a 50% split they still land on opposite sides (these
+    # citation names hash either side of 0.5). The mixed record goes to
+    # eval because one of its citations is held out -- the leak-free
+    # direction: no eval provision appears in a training record, even
+    # though the mixed record's other citation is in train.
+    citations = ["A rule", "B rule", "C rule", "D rule"]
+    records = [_rec(i, citation=c) for i, c in enumerate(citations, start=1)]
+    records.append(_rec_citing(5, ["A rule", "C rule"]))
+    assign_splits(
+        records,
+        0.5,
+        crosswalk=_crosswalk(("A rule", "B rule"), ("C rule", "D rule")),
+    )
+    by_provision = _provision_splits(records)
+    assert by_provision["A rule"] == by_provision["B rule"] == "eval"
+    assert by_provision["C rule"] == by_provision["D rule"] == "train"
+    assert records[-1].split == "eval"
+    # The guarantee that matters: no training record cites an eval
+    # provision.
+    eval_provisions = {c for c, split in by_provision.items() if split == "eval"}
+    for record in records:
+        if record.split == "train":
+            assert not eval_provisions.intersection(record.citations)
+
+
 def test_crosswalk_split_is_deterministic_whatever_the_order():
     citations = [f"P{i}" for i in range(12)]
     pairs = [("P0", "P1"), ("P1", "P2"), ("P4", "P5")]
