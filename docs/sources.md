@@ -20,7 +20,7 @@ use a different `-o` folder to keep both.
 | `fca` | FCA Handbook rules and guidance | `user-files`: the Handbook site's terms forbid bots and republication; regllm never fetches it | FCA Handbook material © Financial Conduct Authority; supplied by the user. Check the FCA Handbook terms before redistributing. | No network access at all; the CLI warns that output must not be redistributed without checking the FCA terms |
 | `sg-statutes` | Singapore Acts on Singapore Statutes Online (sso.agc.gov.sg) | `ships`, with conditions set by the Attorney-General's Chambers | © Government of Singapore, reproduced with the permission of the Attorney-General's Chambers. Unofficial text from Singapore Statutes Online; check https://sso.agc.gov.sg for the latest version. | Fetches only between 03:00 and 07:00 Singapore Time and refuses otherwise; a saved local copy (`--path`) can be read at any time |
 | `mas` | MAS notices and guidelines | `user-files`: MAS terms forbid redistribution; regllm never fetches them | MAS material © Monetary Authority of Singapore; supplied by the user. Do not redistribute without MAS permission. | No network access at all; the CLI warns that output must not be redistributed without MAS permission |
-| `lexcore` | lexcore's pinned corpus (US, EU, UK, Japan, Canada, Australia, Hong Kong), from a local checkout | Per document: `ships` for `public-domain`, `OGL-3.0`, `EUR-Lex-reuse` and `PDL-1.0`; `user-files` for any other licence | The manifest's `attribution` for each document | No network access; every row's hash must match its lexcore pin |
+| `lexcore` | lexcore's pinned corpus (US, EU, UK, Japan, Canada, Australia, Hong Kong), from a local checkout | Per document: `ships` for `public-domain`, `OGL-3.0`, `EUR-Lex-reuse`, `PDL-1.0` and `CC-BY-4.0`; `user-files` for any other licence | The manifest's `attribution` for each document | No network access; every row's hash must match its lexcore pin |
 | `india-code` | Sections of Indian central Acts on India Code | `fetch-for-user`: the portal forbids copying and systematic extraction without permission | IndiaCode Portal, Legislative Department, Ministry of Law and Justice, Government of India, {url}. Fetched for the user's own use; ... | One Act per run; one request every 2 seconds |
 | `sebi`, `rbi`, `ifsca` | SEBI, RBI and IFSCA regulations, directions and circulars | `user-files`: SEBI needs permission, RBI blocks honest bots (and allows only unmodified quotes), IFSCA reserves all rights | e.g. Source: Reserve Bank of India, {url}. Reproduced without modification. | No network access at all |
 | `br-planalto` | Brazilian laws and decrees on planalto.gov.br | `ships`: official acts are not protected (Lei 9.610/1998, art. 8, IV) | Fonte: Planalto – Presidência da República, {url}. Texto não substitui o publicado no DOU. | Pages you name only; one request every 2 seconds |
@@ -29,6 +29,7 @@ use a different `-o` folder to keep both.
 | `jp-egov` | Japanese laws and orders via the e-Gov law API v2 | `ships`: laws are not protected (Copyright Act art. 13); e-Gov content under PDL 1.0 | 出典：e-Gov法令検索（デジタル庁）、公共データ利用規約（第1.0版）、regllmが加工 | At most one request a second |
 | `jp-fsa` | FSA notices and supervisory guidelines, from your files | `ships`: art. 13 and the FSA's PDL 1.0-based terms | 出典：金融庁ウェブサイト（{url}）を加工して作成 | No network access |
 | `jp-jlt` | Japanese Law Translation (English), from your files | `user-files`, labelled unofficial translation | Source: Japanese Law Translation Database System (Ministry of Justice), {url}, PDL1.0 (edited). Unofficial translation: ... | No network access (the site needs an interactive session) |
+| `au-frl` | Australian Commonwealth Acts, and instruments drafted in numbered sections, on the Federal Register of Legislation | `ships`: CC BY 4.0 | Based on content from the Federal Register of Legislation at {download date}. For the latest information on Australian Government law please go to https://www.legislation.gov.au. Licensed under CC BY 4.0. | Two API requests per title, at most one a second; 10 second crawl delay for www.legislation.gov.au (not contacted today); never `/assets/` (robots.txt); backs off on 429/503 |
 | `uae-federal` | UAE federal laws and decree-laws, from your files | `user-files`; `ships` with `--law-text-ships` | {instrument}, unofficial English translation via uaelegislation.gov.ae; the Arabic text prevails. | No network access (the portal blocks automated clients) |
 | `cbuae` | Central Bank of the UAE Rulebook, from your files | `user-files` | Source: Central Bank of the UAE Rulebook (rulebook.centralbank.ae), ...; the official text is in the UAE Official Gazette. ... | No network access (the site refuses automated access) |
 | `uae-cma` | UAE Capital Market Authority (formerly SCA) pages | `fetch-for-user` | Source: UAE Capital Market Authority (uaecma.gov.ae), {url}. The official version is the signed original. ... | uaecma.gov.ae pages you name; never `/cp/` (robots.txt); one request every 3 seconds |
@@ -74,6 +75,11 @@ than ignored.
 ## Offline and air-gapped use
 
 `--offline` (or `REGLLM_OFFLINE=1`) makes regllm refuse every network request.
+`REGLLM_OFFLINE` accepts `1`, `true`, `yes` and `on` for offline mode;
+`0`, `false`, `no`, `off`, an empty value or an unset variable mean online.
+Values are case-insensitive and surrounding whitespace is ignored. Any other
+value is an error before a network source starts.
+
 Everything can then run from local files:
 
 - `regllm build DIR` reads provision files, including the `<source>.jsonl`
@@ -87,6 +93,8 @@ Everything can then run from local files:
 - `india-code`, `jp-egov` and `br-bcb` read the JSON responses they would
   fetch (save them from the API URLs in the sections below); `br-planalto`,
   `uae-cma`, `vara` and `ksa-cma` read saved HTML pages.
+- `au-frl` has no `--path`: fetch on a connected machine and build from the
+  JSONL it writes.
 - `lexcore`, `fca`, `mas`, `sebi`, `rbi`, `ifsca`, `br-cvm`, `jp-fsa`, `jp-jlt`,
   `uae-federal`, `cbuae`, `dfsa`, `difc`, `adgm`, `ksa-boe` and `sama` only
   ever read local files.
@@ -214,8 +222,8 @@ regllm build out/lexcore -o out/lexcore-records
   `zh`); `translation` is true when the manifest says the document is not
   authoritative.
 - `position` is `ships` only for the licences [legal-positions.md](legal-positions.md)
-  already ships (`public-domain`, `OGL-3.0`, `EUR-Lex-reuse`, `PDL-1.0`). Any
-  other licence (for example `CC-BY-4.0`, `OGL-Canada-2.0` or
+  already ships (`public-domain`, `OGL-3.0`, `EUR-Lex-reuse`, `PDL-1.0`,
+  `CC-BY-4.0`). Any other licence (for example `OGL-Canada-2.0` or
   `DATA.GOV.HK-terms`) stays `user-files` until legal-positions.md covers it.
 - Heading-only rows (empty `text`) and documents or rows with
   `store_text: false` are skipped.
@@ -397,6 +405,43 @@ regllm fetch --source jp-egov --act 421AC0000000059 -o corpus/
   "(unofficial translation)" and provisions are `translation: true`.
 - regllm never uses EDINET.
 
+## Australia
+
+### Federal Register of Legislation (`au-frl`)
+
+```sh
+regllm fetch --source au-frl --select C2004A00818 -o corpus/                     # latest compilation
+regllm fetch --source au-frl --select C2004A00818 --date 2020-01-01 -o corpus/   # in force that day
+```
+
+- `--select` takes the title id from the register's URLs
+  (`https://www.legislation.gov.au/C2004A00818/latest/text` is the Corporations
+  Act 2001), repeatable. The whole title is read; the Corporations Act gives
+  4,442 provisions.
+- regllm asks the register's OData API
+  (`https://api.prod.legislation.gov.au/v1/`, no key) for the latest
+  compilation, or the one in force on `--date` (`versions/Find`), and then for
+  its EPUB (`documents/find`). `source_url` names the compilation's start date.
+  A title that is no longer in force is refused.
+- For `--date`, regllm takes the newest rectification of the EPUB when the
+  register has corrected a compilation. The reply for the latest compilation
+  does not list rectifications, so the original EPUB is read.
+- Each section is one provision, cited `Corporations Act 2001 (Cth) s 911A`
+  (`reg` in Regulations, `r` in Rules). Its subsections, notes and tables stay
+  in the text, one per line; a formula image is replaced by the description the
+  register gives it. Schedules are cited `sch 4 cl 1`, or `sch 2 s 90-15` when
+  they number sections, and a Part that starts again at 1 is cited with the
+  Part (`pt 1.5 s 8`, the small business guide).
+- Left out: tables of contents, part headings, the endnotes, and schedules
+  without numbered clauses (such as the penalties table in Schedule 3).
+- Instruments that do not use the register's section heading style give an
+  error, not partial text.
+- The attribution is the register's wording for changed content ("Based on
+  content from"), because regllm splits the text and normalises whitespace.
+- Tested on recorded API replies and the full EPUB of the December 2026
+  Corporations Act compilation. No instrument, and no dated EPUB, has been
+  tested yet.
+
 ## Middle East
 
 Both the UAE and Saudi Arabia exclude official legal texts from copyright, so
@@ -433,8 +478,9 @@ Practical guidance for Gulf firms:
   M/41) Art. 4 does the same. `--law-text-ships` (only for `uae-federal` and
   `ksa-boe`) marks provisions `ships` and strips portal headings, page
   furniture ("Download", "Print"), amendment notes ("[Amended by ...]",
-  "عدلت بموجب ...") and text before the first article. It needs article
-  headings (`Article (5)`, `المادة (5)`, `المادة الخامسة`). Check the output
+  "عدلت بموجب ...") and text before the first article. An English sentence
+  starting with "Added value", for example, is not an amendment note. It needs
+  article headings (`Article (5)`, `المادة (5)`, `المادة الخامسة`). Check the output
   before sharing it: only the law's own words should remain.
 - **Regulators' rulebooks stay inside the firm.** The Central Bank of the
   UAE, DFSA, DIFC, ADGM and SAMA forbid reproduction, storage in retrieval

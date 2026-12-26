@@ -50,14 +50,22 @@ def _field(row: dict[str, Any], keys: tuple[str, ...], what: str, lineno: int) -
 def _answer_text(value: Any) -> str:
     if isinstance(value, str):
         return value
-    if isinstance(value, list):  # chat messages
+    if isinstance(value, list):
+        if all(
+            isinstance(part, dict) and "role" not in part and ("type" in part or "text" in part)
+            for part in value
+        ):
+            return response_text({"content": value})
         # Without an assistant turn, response_text falls back to the last message,
         # which would score the prompt as if the model had written it.
         if not any(isinstance(m, dict) and m.get("role") == "assistant" for m in value):
             return ""
         return response_text(value)
-    if isinstance(value, dict) and "content" in value:
-        return response_text(value)
+    if isinstance(value, dict):
+        if "content" in value:
+            return response_text(value)
+        if "text" in value:
+            return response_text({"content": value})
     return str(value)
 
 

@@ -5,6 +5,7 @@ import shutil
 
 import pytest
 
+import regllm.cli as cli
 import regllm.sources.http as http
 from regllm.cli import main
 from regllm.errors import SchemaError, SourceError
@@ -62,6 +63,7 @@ def test_every_source_declares_a_position():
         "jp-egov": "ships",
         "jp-fsa": "ships",
         "jp-jlt": "user-files",
+        "au-frl": "ships",
         "uae-federal": "user-files",
         "cbuae": "user-files",
         "uae-cma": "fetch-for-user",
@@ -199,6 +201,7 @@ def test_offline_client_refuses_every_request(monkeypatch):
         ("eurlex", SourceOptions(celex=["DORA"])),
         ("uk-legislation", SourceOptions(url=["https://www.legislation.gov.uk/ukpga/2000/8"])),
         ("sg-statutes", SourceOptions(act="SFA2001")),
+        ("au-frl", SourceOptions(select=["C2004A00818"])),
     ],
 )
 def test_offline_network_source_needs_local_files(name, options):
@@ -262,3 +265,35 @@ def test_cli_offline_flag(fixtures_dir, tmp_path, capsys):
     ]
     assert main(args) == 0
     assert main(["build", str(out), "-o", str(tmp_path / "out")]) == 0
+
+
+@pytest.mark.parametrize("command", ["fetch", "build"])
+def test_cli_offline_env_blocks_network_source(command, tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("REGLLM_OFFLINE", " TRUE \t")
+    out = tmp_path / "out"
+    assert main([command, "--source", "ecfr", "--select", "title=17,part=240", "-o", str(out)]) == 1
+    assert "--offline" in capsys.readouterr().err
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("command", ["fetch", "build"])
+@pytest.mark.parametrize("flags", [[], ["--offline"]])
+def test_cli_invalid_offline_env_stops_before_source(command, flags, tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("REGLLM_OFFLINE", "enabled")
+
+    def refuse_source(*args, **kwargs):
+        pytest.fail("a source started with an invalid REGLLM_OFFLINE value")
+
+    monkeypatch.setattr(cli, "create_adapter", refuse_source)
+    out = tmp_path / "out"
+    assert main([command, *flags, "--source", "ecfr", "-o", str(out)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("regllm: error:")
+    assert "REGLLM_OFFLINE" in captured.err
+    assert "enabled" in captured.err
+    assert "1, true, yes, on" in captured.err
+    assert "0, false, no, off" in captured.err
+    assert "empty or unset" in captured.err
+    assert "Traceback" not in captured.err
+    assert not out.exists()

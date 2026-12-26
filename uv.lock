@@ -715,6 +715,28 @@ wheels = [
 ]
 
 [[package]]
+name = "genai-prices"
+version = "0.4.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx2", version = "2.18.1", source = { registry = "https://pypi.org/simple" } },
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2b/f5/0eff10cc379be35940b1ff315521f82d079577b0274a0431c52e70f1f78e/genai_prices-0.4.1.tar.gz", hash = "sha256:e4e439fce1134014e2737fd0d56d9db77a7c4978248fc75ce711921d40d480ba", size = 185438 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/11/89/741d4d21df5bd2150d2af704f1de2d4a2ce3963cd6541ec6182d624df1c4/genai_prices-0.4.1-py3-none-any.whl", hash = "sha256:7112e1cb12460a1ad002e1f72f077fe574663310878b9ad347f0e5862cd10bf4", size = 195695 },
+]
+
+[[package]]
+name = "griffelib"
+version = "2.5.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ca/bc/221710187cb9739b178bf3638bbe74928cde13bb95bd974d47eb162e6428/griffelib-2.5.0.tar.gz", hash = "sha256:9b920dc4da5bcd5bd14b34a8bc5e757ac43f2b03e580836aaf393210fcec6375", size = 257398 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ca/32/3d23054a0c8d96fec75a3dfb5a9c3483ba227d9a3fc757b84afc2b6cc443/griffelib-2.5.0-py3-none-any.whl", hash = "sha256:585fde796d3766998962a7cf9b7f8c4764087b54d53d40a1100611456552c1c8", size = 174682 },
+]
+
+[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1311,6 +1333,27 @@ wheels = [
 ]
 
 [[package]]
+name = "logfire-api"
+version = "6.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/19/f4244b34c1d71b8d8d1af6d5b1f31cdca4cd375fc98d8e9cdd153fe54470/logfire_api-6.3.0.tar.gz", hash = "sha256:5605b2f6a7271f3436e4397736aa65ebff8f260fec09a7b9e062b6c4b714cc4e", size = 109917 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/e8/2519cafdb39522378560ef2dc63f0b4b12c4eaa2e57c15b47cd70ab99ef2/logfire_api-6.3.0-py3-none-any.whl", hash = "sha256:1829fa1d428310d8c693b0d275efebc8d9e3f61e68a9c31a64923ef6a3774221", size = 166558 },
+]
+
+[[package]]
+name = "markdown-it-py"
+version = "4.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "mdurl" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d6/42/7307c420a8571c10f5a10ecc9f5cccbb433093f4ba69e03f32efb09e05e6/markdown_it_py-4.4.0.tar.gz", hash = "sha256:fd3818d620986c906b06e15cd8d2013a55fe58c948ce1fe6f2ebf926145a0503", size = 266697 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/18/9e/fe8e0e95757f448e97099819bdfcd0efeea28b85abb4944c13fa9165fe16/markdown_it_py-4.4.0-py3-none-any.whl", hash = "sha256:54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad", size = 100181 },
+]
+
+[[package]]
 name = "markupsafe"
 version = "3.0.4"
 source = { registry = "https://pypi.org/simple" }
@@ -1451,6 +1494,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/81/99/157e10966b033b363aeda5263e82596ee232a0b1d082fdbf90aa417ff083/markupsafe-3.0.4-cp315-cp315t-win32.whl", hash = "sha256:e49fb0d1ce92cfa0cb198cc5b1b11cdf9d0638658e2a2db2687e39db7c87fc78", size = 14300 },
     { url = "https://files.pythonhosted.org/packages/33/05/55884815414c9706a23deca150b72c25a62109e65b0b6ce232077802c719/markupsafe-3.0.4-cp315-cp315t-win_amd64.whl", hash = "sha256:4f6e0852a0283b1b1fd776eeb7b766a5f440b3e2bd31ab51af3b400585f3965c", size = 14522 },
     { url = "https://files.pythonhosted.org/packages/92/f9/ecbde7149e95b8a0f18e16d5d747f7dc06049d5da2e4f77f6f5e4a1f46a8/markupsafe-3.0.4-cp315-cp315t-win_arm64.whl", hash = "sha256:39dbacefc411633db5b4378b066a9aca70a3d7e2922c9e578d825f844026eeba", size = 14417 },
+]
+
+[[package]]
+name = "mdurl"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979 },
 ]
 
 [[package]]
@@ -1822,6 +1874,18 @@ wheels = [
 ]
 
 [[package]]
+name = "opentelemetry-api"
+version = "1.46.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ce/34/4c10355ecd42186c1b6585ec1bb8515e7ea2b62aa271664feb60f723e9e1/opentelemetry_api-1.46.2.tar.gz", hash = "sha256:8d740299afccbd592fce4e3b37cb48f5f4719ed1ace5415b6e5db9654725ad16", size = 86882 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/df/7a/5fb1f2575720f2eede57a24fa0b30a44b12e38d3ca1ca1268a4df2b6475b/opentelemetry_api-1.46.2-py3-none-any.whl", hash = "sha256:fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e", size = 66146 },
+]
+
+[[package]]
 name = "packaging"
 version = "26.4"
 source = { registry = "https://pypi.org/simple" }
@@ -2000,6 +2064,27 @@ wheels = [
 ]
 
 [[package]]
+name = "pydantic-ai-slim"
+version = "2.84.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "genai-prices" },
+    { name = "griffelib" },
+    { name = "httpx2", version = "2.18.1", source = { registry = "https://pypi.org/simple" } },
+    { name = "idna" },
+    { name = "opentelemetry-api" },
+    { name = "pydantic" },
+    { name = "pydantic-graph" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
+    { name = "typing-inspection" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0f/dc/609ab0c41a2c33dd4698484410897d9412d82c063afb4a56b7c0f335da32/pydantic_ai_slim-2.84.0.tar.gz", hash = "sha256:4207244c0dd502b7119f932ce43035ce1b2dffbdf613f1332385fe74410ae8a7", size = 3796503 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/af/26/03c0e56cf06dc240b068f3acc3c03e047fb4a7cf7c6966b65454b678f02c/pydantic_ai_slim-2.84.0-py3-none-any.whl", hash = "sha256:5e5b06f30effe07c188737d3b11086a74d6a5b4c2c180a8392d0d6ba78c5cc93", size = 4342938 },
+]
+
+[[package]]
 name = "pydantic-core"
 version = "2.50.5"
 source = { registry = "https://pypi.org/simple" }
@@ -2147,6 +2232,39 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/85/4c/9c4e2eff5ab28816b5ab3d615d193294f80a945671cb4e2daa16cd0dd6c8/pydantic_core-2.50.5-pp311-pypy311_pp80-macosx_11_0_arm64.whl", hash = "sha256:ef461e9299ae665fab67c6f054847178b8fd510da10b4ef745a074b922efbf0a", size = 2091110 },
     { url = "https://files.pythonhosted.org/packages/a5/38/f0790736e0baf5307b473d123555af947d9bedec509726db5e670c09cd76/pydantic_core-2.50.5-pp311-pypy311_pp80-manylinux_2_28_x86_64.whl", hash = "sha256:1f22c36d952f33bac936273ca0be115693a1d7c1c9496ca7d699e6a338656d6e", size = 2282074 },
     { url = "https://files.pythonhosted.org/packages/78/85/8c9120a1910ace8990fdfecbf9beb785e7d642fff94281df2df2b5735a16/pydantic_core-2.50.5-pp311-pypy311_pp80-win_amd64.whl", hash = "sha256:b6f48c4bf1c77ace644b125f168418438fbc9b8e4c3b290915cc7d055d83c8b1", size = 2339507 },
+]
+
+[[package]]
+name = "pydantic-evals"
+version = "2.84.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "logfire-api" },
+    { name = "opentelemetry-api" },
+    { name = "pydantic" },
+    { name = "pydantic-ai-slim" },
+    { name = "pyyaml" },
+    { name = "rich" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/02/2a/03e7471c249809c9daff9923c04b57e5c6887a1430a11cfbd94ddced85e9/pydantic_evals-2.84.0.tar.gz", hash = "sha256:f98df2644f6bc1e39a23f8c6ebda9ba01285582472e239abaa62684e277847c3", size = 118595 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/64/271bd3575ea7453bb00cb3f0ab1932a98a1248fb370d6ff0eb320b075867/pydantic_evals-2.84.0-py3-none-any.whl", hash = "sha256:0a16d12f3b48ad891941f6d38913f93b739658b5f8e2c33be4816716522fab4a", size = 135181 },
+]
+
+[[package]]
+name = "pydantic-graph"
+version = "2.84.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "logfire-api" },
+    { name = "pydantic" },
+    { name = "typing-inspection" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/75/0b/d41edea6fe2c00c2e3820384aba5b2c06fa8bf06ab3629650d5bfafaff4a/pydantic_graph-2.84.0.tar.gz", hash = "sha256:e4d833c4206e65aa948062d3ea739d22dd7002394133582c2fb24e1f928d02ca", size = 49826 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dc/3d/77db38865822151c176d5619c188c6c683ad80f88befe042e9a3cd2b8e10/pydantic_graph-2.84.0-py3-none-any.whl", hash = "sha256:ed98271d58b0c881f45f18ce1981dc9f086db7a511cd18dccb1a0415f06f4e2d", size = 56959 },
 ]
 
 [[package]]
@@ -2636,9 +2754,15 @@ dependencies = [
 llm = [
     { name = "litellm" },
 ]
+pydantic-evals = [
+    { name = "pydantic-evals", marker = "python_full_version >= '3.11'" },
+]
 
 [package.dev-dependencies]
 dev = [
+    { name = "litellm" },
+    { name = "pydantic-ai-slim", marker = "python_full_version >= '3.11'" },
+    { name = "pydantic-evals", marker = "python_full_version >= '3.11'" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -2646,12 +2770,16 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "litellm", marker = "extra == 'llm'", specifier = ">=1.40" },
+    { name = "pydantic-evals", marker = "python_full_version >= '3.11' and extra == 'pydantic-evals'", specifier = ">=2.84.0,<3" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]
-provides-extras = ["llm"]
+provides-extras = ["llm", "pydantic-evals"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "litellm", specifier = ">=1.40" },
+    { name = "pydantic-ai-slim", marker = "python_full_version >= '3.11'", specifier = ">=2.84.0,<3" },
+    { name = "pydantic-evals", marker = "python_full_version >= '3.11'", specifier = ">=2.84.0,<3" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "ruff", specifier = ">=0.6" },
 ]
@@ -2669,6 +2797,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ac/c3/e2a2b89f2d3e2179abd6d00ebd70bff6273f37fb3e0cc209f48b39d00cbf/requests-2.34.2.tar.gz", hash = "sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed", size = 142856 }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl", hash = "sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0", size = 73075 },
+]
+
+[[package]]
+name = "rich"
+version = "15.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "markdown-it-py" },
+    { name = "pygments" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36", size = 230680 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654 },
 ]
 
 [[package]]

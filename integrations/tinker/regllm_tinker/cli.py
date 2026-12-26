@@ -11,10 +11,12 @@ Writes four files into ``--out``:
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from regllm.environments import load_split
+from regllm.errors import RegllmError
 from regllm_tinker.rubric import write_rubric_jsonl
 from regllm_tinker.sft import write_conversations
 
@@ -38,7 +40,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     e.add_argument("records", help="regllm build output directory or records.jsonl")
     e.add_argument("-o", "--out", required=True, help="output directory")
     args = parser.parse_args(argv)
-    counts = export(args.records, args.out)
+    try:
+        counts = export(args.records, args.out)
+    except (RegllmError, ValueError, OSError) as exc:
+        print(f"regllm-tinker: error: {exc}", file=sys.stderr)
+        return 1
     for name, n in counts.items():
         print(f"{name}: {n}")
     return 0

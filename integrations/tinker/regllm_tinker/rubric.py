@@ -42,7 +42,16 @@ def rubric_items(record: Record) -> list[dict[str, str]]:
     """Rubric items for one record, built only from the record itself."""
     items = []
     verdict = _YES_NO.match(record.reference)
-    if record.task == "compliance_check" and verdict:
+    if record.task == "compliance_check" and record.metadata.get("labels"):
+        word = record.metadata["expected_label"]
+        items.append(
+            _item(
+                f'Does the chatbot open its answer with the verdict "{word}"? '
+                "Score 1 for the exact first word (ignoring case and punctuation), "
+                "0 for any other label or none."
+            )
+        )
+    elif record.task == "compliance_check" and verdict:
         word = verdict.group(1).capitalize()
         items.append(
             _item(

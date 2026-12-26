@@ -1,17 +1,21 @@
 import json
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
+import regllm.generate.llm as llm
 import regllm.pipeline as pipeline
 from regllm.checks import CheckFailure, CheckReport
 from regllm.cli import main
 from regllm.errors import EmptyOutputError
 from regllm.generate import TemplateConfig
+from regllm.generate.templates import TemplateGenerator
 from regllm.pipeline import BuildConfig, assign_splits, build
-from regllm.schema import read_provisions, read_records
+from regllm.schema import read_provisions, read_records, write_jsonl
 from regllm.sources import LocalTextAdapter
+from tests.conftest import make_provision
 
 
 def test_build_examples_end_to_end(examples_dir, tmp_path):
@@ -362,3 +366,134 @@ def test_cli_fetch_does_not_parse_the_earlier_file(tmp_path, capsys):
 
     assert main(["fetch", *args]) == 1
     assert "(1 provision from an earlier fetch)" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("use_alias", [True, False])
+@pytest.mark.parametrize("use_directory", [True, False])
+def test_cli_export_rejects_records_directory(
+    examples_dir, tmp_path, capsys, use_directory, use_alias
+):
+    out = tmp_path / "build"
+    assert main(["build", str(examples_dir), "-o", str(out)]) == 0
+
+    records = out if use_directory else out / "records.jsonl"
+    destination = out / ".." / out.name if use_alias else out
+
+    original_files = {path.name: path.read_bytes() for path in out.iterdir()}
+    capsys.readouterr()
+
+    assert main(["export", str(records), "--to", "trl-sft", "-o", str(destination)]) == 1
+
+    assert "folder that holds the records file" in capsys.readouterr().err
+    assert not (out / "train.jsonl").exists()
+    assert {path.name: path.read_bytes() for path in out.iterdir()} == original_files
+
+
+@pytest.mark.parametrize("use_subdirectory", [True, False])
+def test_cli_export_allows_separate_directory(examples_dir, tmp_path, use_subdirectory):
+    built = tmp_path / "build"
+    assert main(["build", str(examples_dir), "-o", str(built)]) == 0
+
+    out = built / "export" if use_subdirectory else tmp_path / "export"
+
+    assert main(["export", str(built), "--to", "trl-sft", "-o", str(out)]) == 0
+    assert (out / "train.jsonl").is_file()
+    assert (built / "records.jsonl").is_file()
+    assert (built / "provisions.jsonl").is_file()
+
+
+def test_build_config_grounding_thresholds_apply_and_are_reported(examples_dir, monkeypatch):
+    answer = json.dumps({"question": "What should the firm do?", "answer": "Purple cats chase."})
+
+    def completion(**kwargs):
+        message = SimpleNamespace(content=answer, refusal=None)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")])
+
+    monkeypatch.setattr(llm, "_litellm_completion", lambda: completion)
+
+    default = build([LocalTextAdapter(examples_dir)], BuildConfig(llm_model="m"))
+    assert default.report.grounding_thresholds == {"template": 0.6, "llm": 0.3, "human": 0.0}
+    assert default.report.failure_counts()["grounded"] == len(default.provisions)
+
+    config = BuildConfig(llm_model="m", grounding_thresholds={"llm": 0})
+    relaxed = build([LocalTextAdapter(examples_dir)], config)
+    assert relaxed.report.grounding_thresholds == {"template": 0.6, "llm": 0.0, "human": 0.0}
+    assert not relaxed.report.failed
+
+
+def test_cli_grounding_threshold_applies_and_is_reported(examples_dir, tmp_path, capsys):
+    out = tmp_path / "out"
+    flags = ["--grounding-threshold", "human=0.5", "--grounding-threshold", "llm=0.4"]
+    assert main(["build", str(examples_dir), "-o", str(out), *flags]) == 0
+    assert "grounding:  template 0.6, llm 0.4, human 0.5\n" in capsys.readouterr().out
+
+    path = out / "records.jsonl"
+    record = read_records(path)[0]
+    record.generator = "human:reviewer"
+    record.reference = "Approved because volatility exceeded quarterly capital targets."
+    write_jsonl(path, [record])
+
+    assert main(["validate", str(out)]) == 0
+    capsys.readouterr()
+    assert main(["validate", str(out), "--grounding-threshold", "human=0.5"]) == 1
+    assert "need 50%" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["build", "validate"])
+@pytest.mark.parametrize("spec", ["human", "human=high", "human=1.5", "human=nan", "robot=0.5"])
+def test_cli_rejects_bad_grounding_threshold(examples_dir, tmp_path, capsys, command, spec):
+    out = tmp_path / "out"
+    assert main(["build", str(examples_dir), "-o", str(out)]) == 0
+    capsys.readouterr()
+    target = [str(examples_dir), "-o", str(out)] if command == "build" else [str(out)]
+    assert main([command, *target, "--grounding-threshold", spec]) == 1
+    assert "grounding" in capsys.readouterr().err
+
+
+class _TwoJurisdictions:
+    name = "two-jurisdictions"
+
+    def provisions(self):
+        return [
+            make_provision(provision_id="FCA 1", jurisdiction="UK"),
+            make_provision(provision_id="FCA 2", jurisdiction="UK"),
+            make_provision(provision_id="ADGM 1", jurisdiction="AE"),
+        ]
+
+
+@pytest.fixture
+def pair_everything(monkeypatch):
+    """Compare neighbours across jurisdictions, which no built-in template does yet."""
+    monkeypatch.setattr(
+        "regllm.generate.templates._neighbour_pairs",
+        lambda provs: list(zip(provs, provs[1:], strict=False)),
+    )
+
+
+def test_build_maps_citations_to_jurisdictions_only_when_they_span_several(
+    pair_everything, tmp_path
+):
+    records = build([_TwoJurisdictions()], out_dir=tmp_path).records
+    (cross,) = [r for r in records if r.citations == ["FCA 2", "ADGM 1"]]
+    assert cross.metadata["citation_jurisdictions"] == {"FCA 2": "UK", "ADGM 1": "AE"}
+    others = [r for r in records if r is not cross]
+    assert ["FCA 1", "FCA 2"] in [r.citations for r in others]
+    assert all("citation_jurisdictions" not in r.metadata for r in others)
+    assert read_records(tmp_path / "records.jsonl") == records
+
+
+def test_build_never_overwrites_existing_citation_jurisdictions(pair_everything, monkeypatch):
+    own = {"FCA 2": "GB", "ADGM 1": "ADGM"}
+    generate = TemplateGenerator.generate
+
+    def already_mapped(self, provisions):
+        records = generate(self, provisions)
+        for record in records:
+            if record.citations == list(own):
+                record.metadata["citation_jurisdictions"] = dict(own)
+        return records
+
+    monkeypatch.setattr(TemplateGenerator, "generate", already_mapped)
+    records = build([_TwoJurisdictions()]).records
+    (cross,) = [r for r in records if r.citations == list(own)]
+    assert cross.metadata["citation_jurisdictions"] == own

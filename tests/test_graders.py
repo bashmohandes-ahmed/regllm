@@ -1,6 +1,6 @@
 import pytest
 
-from regllm.graders import WEIGHTS, citation_score, grade, verdict_score
+from regllm.graders import WEIGHTS, _citation_list, citation_score, grade, verdict_score
 from regllm.schema import Record
 
 
@@ -105,6 +105,26 @@ def test_citation_score_edge_cases(citations, answer, expected):
     assert citation_score(r, answer) == expected
 
 
+@pytest.mark.parametrize(
+    ("citations", "expected"),
+    [
+        ('"Art 5"', ["Art 5"]),
+        ('""', []),
+        ('"   "', []),
+        ("Art 5", ["Art 5"]),
+        ('["Art 5", "Art 6"]', ["Art 5", "Art 6"]),
+    ],
+)
+def test_citation_list_accepts_encoded_and_plain_strings(citations, expected):
+    assert _citation_list(citations) == expected
+
+
+def test_citation_score_accepts_json_encoded_single_citation():
+    record = _rec("qa", "Art 5 requires disclosure.")
+    record.citations = '"Art 5"'
+    assert citation_score(record, "See Art 5 for details.") == 1.0
+
+
 def test_citation_score_does_not_match_longer_provision():
     r = _rec("qa", "The rule applies.", citations=("12 CFR 1005.2",))
     assert citation_score(r, "See 12 CFR 1005.20 for details.") == 0.0
@@ -127,3 +147,89 @@ def test_citation_score_does_not_match_longer_provision():
 def test_citation_boundaries(citation, answer, expected):
     record = _rec("qa", f"{citation} requires disclosure.", citations=(citation,))
     assert citation_score(record, answer) == expected
+
+
+@pytest.mark.parametrize(
+    "answer,expected",
+    [
+        ("Escalate.", 1.0),
+        ("ESCALATE: The evidence is incomplete.", 1.0),
+        (" **escalate** now", 1.0),
+        ("escalated.", 0.0),
+        ("approve", 0.0),
+        ("Perhaps escalate", 0.0),
+        ("", 0.0),
+    ],
+)
+def test_explicit_verdict_score(answer, expected):
+    record = _rec("compliance_check", "Yes. The evidence is incomplete.")
+    record.metadata = {
+        "labels": ["approve", "reject", "escalate", "modify"],
+        "expected_label": "escalate",
+    }
+    assert verdict_score(record, answer) == expected
+    if expected == 0:
+        assert grade(record, answer, verdict_gate=True).score == 0
+    else:
+        assert grade(record, answer, verdict_gate=True) == grade(record, answer)
+
+
+@pytest.mark.parametrize("expected,answer", [("approve", "approved."), ("approved", "approve.")])
+def test_prefix_labels_are_not_equivalent(expected, answer):
+    record = _rec("compliance_check", "Approved. 17 CFR 240.10b-5")
+    record.metadata = {"labels": ["approve", "approved"], "expected_label": expected}
+    assert verdict_score(record, answer) == 0.0
+    assert grade(record, answer, verdict_gate=True).score == 0.0
+
+
+def test_explicit_label_wrong_with_supporting_evidence():
+    rest = "17 CFR 240.10b-5 states: the evidence is incomplete."
+    record = _rec("compliance_check", "Escalate. " + rest)
+    record.metadata = {"labels": ["approve", "escalate"], "expected_label": "escalate"}
+    assert grade(record, record.reference).score == 1.0
+    plain = grade(record, "Approve. " + rest)
+    gated = grade(record, "Approve. " + rest, verdict_gate=True)
+    assert plain.score > 0 and gated.score == 0
+    assert (gated.citation, gated.grounding, gated.verdict) == (plain.citation, plain.grounding, 0)
+    record.task = "qa"
+    assert verdict_score(record, "Escalate.") is None
+
+
+UK_UAE = {"FCA COBS 4.2.1": "UK", "FCA COBS 4.5.2": "UK", "ADGM COBS 3.2.1": "AE"}
+
+
+def _cross(jurisdictions=UK_UAE):
+    r = _rec("qa", "Firms must communicate fairly and clearly.", citations=tuple(UK_UAE))
+    r.metadata = {"citation_jurisdictions": jurisdictions}
+    return r
+
+
+def test_citing_only_the_uk_side_scores_lower_than_citing_uk_and_uae():
+    r = _cross()
+    one_side = grade(r, f"{r.reference} FCA COBS 4.2.1, FCA COBS 4.5.2")
+    both = grade(r, f"{r.reference} FCA COBS 4.2.1, FCA COBS 4.5.2, ADGM COBS 3.2.1")
+    assert (one_side.citation, both.citation) == (0.0, 1.0)
+    assert one_side.grounding == both.grounding == 1.0
+    assert (one_side.score, both.score) == (0.5, 1.0)
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("FCA COBS 4.2.1 and FCA COBS 4.5.2", 0.0),  # not 2/3
+        ("ADGM COBS 3.2.1", 0.0),
+        ("FCA COBS 4.2.1 and ADGM COBS 3.2.1", 0.5),  # not 2/3, nor the mean 0.75
+        ("FCA COBS 4.2.1, FCA COBS 4.5.2 and ADGM COBS 3.2.1", 1.0),
+        ("", 0.0),
+    ],
+)
+def test_cross_jurisdiction_citation_score_is_the_minimum(answer, expected):
+    assert citation_score(_cross(), answer) == expected
+
+
+@pytest.mark.parametrize("jurisdictions", [None, {}, dict.fromkeys(UK_UAE, "UK")])
+def test_citation_score_without_a_second_jurisdiction_is_unchanged(jurisdictions):
+    r = _cross(jurisdictions)
+    assert citation_score(r, "FCA COBS 4.2.1 and FCA COBS 4.5.2") == 2 / 3
+    r.metadata = {}
+    assert citation_score(r, "FCA COBS 4.2.1 and FCA COBS 4.5.2") == 2 / 3

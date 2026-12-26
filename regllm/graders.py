@@ -51,18 +51,42 @@ def _citation_list(citations) -> list[str]:
             decoded = None
         if isinstance(decoded, list):
             citations = decoded
+        elif isinstance(decoded, str):
+            citations = [decoded] if decoded.strip() else []
         else:
             citations = [citations] if citations.strip() else []
     return [str(c) for c in (citations or [])]
 
 
+def _citation_jurisdictions(value) -> dict[str, str]:
+    """``{citation: jurisdiction}`` when it names two or more jurisdictions, else ``{}``.
+
+    Accepts a dict, or the JSON-encoded dict that string-valued export rows carry.
+    """
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    if not isinstance(value, dict) or len({str(j) for j in value.values()}) < 2:
+        return {}
+    return {str(citation): str(jurisdiction) for citation, jurisdiction in value.items()}
+
+
 def citation_score(record: Record, answer: str) -> float:
-    """Fraction of the record's citations that the answer names."""
+    """Fraction of the record's citations that the answer names.
+
+    When ``metadata["citation_jurisdictions"]`` names two or more jurisdictions,
+    the fraction is computed per jurisdiction and the lowest one is returned, so
+    an answer that leaves out one side entirely scores 0.
+    """
     citations = _citation_list(record.citations)
     if not citations:
         return 0.0
     text = _norm_citation(answer)
-    hits = 0
+    jurisdictions = _citation_jurisdictions(record.metadata.get("citation_jurisdictions"))
+    # One group (key None) unless the citations span jurisdictions.
+    groups: dict[str | None, list[bool]] = {}
     for citation in citations:
         c = _norm_citation(citation)
         pattern = re.escape(c)
@@ -71,8 +95,9 @@ def citation_score(record: Record, answer: str) -> float:
             pattern = r"(?<![a-z0-9])" + pattern
         if c[-1:].isascii() and c[-1:].isalnum():
             pattern += r"(?![a-z0-9]|\.[a-z0-9])"
-        hits += bool(re.search(pattern, text))
-    return hits / len(citations)
+        found = bool(re.search(pattern, text))
+        groups.setdefault(jurisdictions.get(citation), []).append(found)
+    return min(sum(hits) / len(hits) for hits in groups.values())
 
 
 def grounding_score(record: Record, answer: str) -> float:
@@ -87,12 +112,22 @@ def grounding_score(record: Record, answer: str) -> float:
 
 
 def verdict_score(record: Record, answer: str) -> float | None:
-    """For Yes/No compliance checks, 1 if the answer opens with the right verdict.
+    """For compliance checks, 1 if the answer opens with the expected verdict.
 
-    Returns ``None`` for tasks without a Yes/No verdict.
+    Explicit labels take precedence; records without labels keep Yes/No grading.
+    Returns ``None`` for tasks without a verdict.
     """
+    if record.task != "compliance_check":
+        return None
+    labels = record.metadata.get("labels")
+    if labels:
+        given = re.match(r"^\W*(\w+)", answer)
+        expected_label = record.metadata.get("expected_label")
+        return float(
+            bool(given and expected_label in labels and given.group(1).lower() == expected_label)
+        )
     expected = _YES_NO.match(record.reference)
-    if record.task != "compliance_check" or not expected:
+    if not expected:
         return None
     given = _YES_NO.match(answer)
     if not given:

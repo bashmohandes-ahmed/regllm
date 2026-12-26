@@ -19,7 +19,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import MISSING, asdict, dataclass, field, fields
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -45,9 +45,51 @@ TASK_TYPES = ("qa", "compliance_check", "scenario", "definition", "comparison")
 SPLITS = ("train", "eval")
 MESSAGE_ROLES = ("system", "user", "assistant")
 
-_JURISDICTION_RE = re.compile(r"^[A-Z]{2,8}$")
-_LANGUAGE_RE = re.compile(r"^[a-z]{2}$")
+_JURISDICTION_RE = re.compile(r"^[A-Z]{2,8}\Z")
+_LANGUAGE_RE = re.compile(r"^[a-z]{2}\Z")
 _WS_RE = re.compile(r"\s+")
+
+#: Extended ISO 8601 date or datetime forms accepted on every supported Python
+#: version: ``YYYY-MM-DD[(T| )HH:MM[:SS[.ffffff]]][Z|±HH:MM]``. Python 3.11+
+#: ``fromisoformat`` also takes forms such as ``20240101``, ``2024-W01-1`` and
+#: comma fractions, so they are rejected here and a corpus validates the same
+#: way on Python 3.10 to 3.13.
+_TIMESTAMP_RE = re.compile(
+    r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?"
+)
+
+
+def parse_timestamp(value: object) -> datetime | None:
+    """Parse an ISO 8601 date or datetime; a bare date is midnight.
+
+    Accepts the extended form ``YYYY-MM-DD[(T| )HH:MM[:SS[.ffffff]]][Z|±HH:MM]``
+    on every supported Python version. Returns None for anything else. A
+    date-only value may not carry a timezone: ``2024-01-01Z`` and
+    ``2024-01-01+05:00`` are rejected instead of being read as naive datetimes.
+    A trailing ``Z`` is accepted on Python 3.10, whose
+    ``datetime.fromisoformat`` does not know it.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    # fromisoformat treats the character after a 10-character date as the
+    # date/time separator, so a date-only value must end at position 10.
+    if len(text) > 10 and text[10] not in ("T", " "):
+        return None
+    if _TIMESTAMP_RE.fullmatch(text) is None:
+        return None
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def is_aware(value: datetime) -> bool:
+    return value.tzinfo is not None and value.utcoffset() is not None
 
 
 def normalise_text(text: str) -> str:
@@ -115,6 +157,10 @@ class Provision:
     #: authoritative one (English versions of UAE and Saudi laws, Japanese Law
     #: Translation); ``False`` if it is the authoritative text; ``None`` if unknown.
     translation: bool | None = None
+    #: Optional ISO 8601 date or datetime of the provision (for example when it
+    #: was issued or decided). Build copies the latest one among the cited
+    #: provisions into ``Record.metadata["timestamp"]`` for ``--split-by time``.
+    timestamp: str | None = None
 
     @property
     def citation(self) -> str:
@@ -167,12 +213,18 @@ class Provision:
             raise SchemaError(
                 f"provision {self.provision_id!r}: translation must be true, false or null"
             )
-        for name in ("text", "text_ref", "retrieved_at"):
+        for name in ("text", "text_ref", "retrieved_at", "timestamp"):
             value = getattr(self, name)
             if value is not None and not isinstance(value, str):
                 raise SchemaError(
                     f"provision {self.provision_id!r}: {name} must be a string or null"
                 )
+        if self.timestamp is not None and parse_timestamp(self.timestamp) is None:
+            raise SchemaError(
+                f"provision {self.provision_id!r}: timestamp must be an ISO 8601 date or "
+                "datetime (YYYY-MM-DD[(T| )HH:MM[:SS[.ffffff]]][Z|±HH:MM]), "
+                f"got {self.timestamp!r}"
+            )
         if not (self.text and self.text.strip()) and not (self.text_ref and self.text_ref.strip()):
             raise SchemaError(f"provision {self.provision_id!r} needs either text or text_ref")
 
@@ -215,10 +267,13 @@ class Record:
         if self.split not in SPLITS:
             raise SchemaError(f"{where}: split must be one of {SPLITS}, got {self.split!r}")
         if not (
-            self.generator == "template"
-            or (self.generator.startswith("llm:") and len(self.generator) > 4)
+            self.generator in ("template", "human")
+            or (self.generator.startswith("llm:") and self.generator[4:].strip())
+            or (self.generator.startswith("human:") and self.generator[6:].strip())
         ):
-            raise SchemaError(f"{where}: generator must be 'template' or 'llm:<model>'")
+            raise SchemaError(
+                f"{where}: generator must be 'template', 'llm:<model>', 'human' or 'human:<role>'"
+            )
         if not isinstance(self.messages, list) or not self.messages:
             raise SchemaError(f"{where}: messages must be a non-empty list")
         for msg in self.messages:
@@ -240,11 +295,56 @@ class Record:
             raise SchemaError(f"{where}: must cite at least one provision")
         if not isinstance(self.metadata, dict):
             raise SchemaError(f"{where}: metadata must be a JSON object")
+        if "labels" in self.metadata or "expected_label" in self.metadata:
+            if self.task != "compliance_check":
+                raise SchemaError(f"{where}: metadata.labels requires task compliance_check")
+            labels = self.metadata.get("labels")
+            if (
+                not isinstance(labels, list)
+                or not labels
+                or not all(
+                    isinstance(label, str) and label.islower() and re.fullmatch(r"\w+", label)
+                    for label in labels
+                )
+                or len(set(labels)) != len(labels)
+            ):
+                raise SchemaError(
+                    f"{where}: metadata.labels must be a non-empty list of "
+                    "distinct lower-case words"
+                )
+            expected = self.metadata.get("expected_label")
+            if not isinstance(expected, str) or expected not in labels:
+                raise SchemaError(
+                    f"{where}: metadata.expected_label must be one of metadata.labels"
+                )
+            opening = re.match(r"^\W*(\w+)", self.reference)
+            if not opening or opening.group(1).lower() != expected:
+                raise SchemaError(
+                    f"{where}: reference must open with metadata.expected_label {expected!r}"
+                )
+        if "citation_jurisdictions" in self.metadata:
+            jurisdictions = self.metadata["citation_jurisdictions"]
+            if not isinstance(jurisdictions, dict) or not all(
+                isinstance(text, str) and text.strip()
+                for item in jurisdictions.items()
+                for text in item
+            ):
+                raise SchemaError(
+                    f"{where}: metadata.citation_jurisdictions must map each citation to a "
+                    "non-empty jurisdiction string"
+                )
+            if set(jurisdictions) != set(self.citations):
+                raise SchemaError(
+                    f"{where}: metadata.citation_jurisdictions must name exactly the record's "
+                    "citations"
+                )
         missing = [c for c in self.citations if c not in self.provenance]
         if missing:
             raise SchemaError(f"{where}: no provenance hash for citation(s) {missing}")
         if self.difficulty is not None and not (
-            isinstance(self.difficulty, int) and 1 <= self.difficulty <= 5
+            not isinstance(self.difficulty, bool)
+            and isinstance(self.difficulty, int)
+            and 1 <= self.difficulty <= 5
         ):
             raise SchemaError(f"{where}: difficulty must be an integer from 1 to 5")
         if type(self.schema_version) is not int or self.schema_version != SCHEMA_VERSION:

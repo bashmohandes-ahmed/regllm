@@ -106,3 +106,26 @@ def test_bundle_rejects_records_without_train(tmp_path, script):
     (tmp_path / "records.jsonl").write_text("")
     with pytest.raises(ValueError, match="no train records"):
         bundler.bundle(tmp_path, tmp_path / "dest")
+
+
+def test_bundle_reports_missing_records(tmp_path, capsys, script):
+    bundler = script("aws-nova-forge/bundle.py", "regllm_nova_bundle_missing")
+    missing = tmp_path / "missing"
+    out = tmp_path / "bundle"
+    assert bundler.main([str(missing), "--dest", str(out)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"bundle.py: error: records file not found: {missing}"
+    ]
+    assert not out.exists()
+
+
+def test_bundle_reports_empty_records(tmp_path, capsys, script):
+    bundler = script("aws-nova-forge/bundle.py", "regllm_nova_bundle_empty")
+    records = tmp_path / "records.jsonl"
+    records.touch()
+    out = tmp_path / "bundle"
+    assert bundler.main([str(records), "--dest", str(out)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"bundle.py: error: no train records in {records}"
+    ]
+    assert not out.exists()

@@ -31,11 +31,14 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
 from regllm.environments import load_split
+from regllm.errors import RegllmError
+from regllm.export.base import jurisdiction_fields, verdict_fields
 from regllm.export.scoring_source import scoring_core_source
 from regllm.schema import Record
 
@@ -66,6 +69,8 @@ def gym_row(record: Record, agent_name: str = AGENT_NAME) -> dict[str, Any]:
         "reference": record.reference,
         "citations": list(record.citations),
         "citation_hashes": dict(record.provenance),
+        **verdict_fields(record),
+        **jurisdiction_fields(record),
     }
 
 
@@ -190,7 +195,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="use Gym's Apache-2.0 SPDX header (for the upstream contribution)",
     )
     args = parser.parse_args(argv)
-    counts = install(args.records, args.gym_dir, nvidia_header=args.nvidia_header)
+    try:
+        counts = install(args.records, args.gym_dir, nvidia_header=args.nvidia_header)
+    except (RegllmError, ValueError, OSError) as exc:
+        print(f"install.py: error: {exc}", file=sys.stderr)
+        return 1
     for name, n in counts.items():
         print(f"{SERVER / 'data' / name}: {n}")
     return 0

@@ -1,10 +1,12 @@
 import json
+import shutil
 
 import pytest
 
 from regllm.cli import main
 from regllm.errors import SourceError
-from regllm.sources import LocalTextAdapter, SourceAdapter
+from regllm.schema import read_provisions
+from regllm.sources import EurLexAdapter, LocalTextAdapter, SourceAdapter
 from tests.conftest import make_provision
 
 FRONT = """---
@@ -61,6 +63,75 @@ def test_reads_markdown_json_and_jsonl(tmp_path):
     assert provs["X 1"].text == "A firm shall file."
     assert provs["X 3"].text == "A firm may not delay."
     assert provs["X 3"].text_ref == "body.txt"
+
+
+@pytest.mark.parametrize(
+    "source,target", [("a.md", "body.txt"), ("z.md", "a.txt"), ("z.txt", "a.md")]
+)
+def test_build_front_matter_text_ref_skips_target(tmp_path, source, target):
+    root = tmp_path / "src"
+    root.mkdir()
+    out = tmp_path / "out"
+    text = "A firm must keep records for five years. A firm must report breaches promptly."
+    header = FRONT.format(pid="Example Rule 1", body="").replace(
+        "\n---", f"\ntext_ref: {target}\n---"
+    )
+    (root / source).write_text(header)
+    (root / target).write_text(text)
+
+    assert main(["build", str(root), "-o", str(out)]) == 0
+    (provision,) = read_provisions(out / "provisions.jsonl")
+    assert provision.provision_id == "Example Rule 1"
+    assert provision.text == text
+
+
+def test_front_matter_text_ref_cannot_escape_root(tmp_path):
+    root = tmp_path / "src"
+    root.mkdir()
+    (tmp_path / "outside.txt").write_text("outside")
+    header = FRONT.format(pid="X 1", body="").replace("\n---", "\ntext_ref: ../outside.txt\n---")
+    (root / "a.md").write_text(header)
+    with pytest.raises(SourceError, match="points outside"):
+        list(LocalTextAdapter(root).provisions())
+
+
+def test_markdown_front_matter_text_is_used_without_a_body(tmp_path):
+    text = FRONT.format(pid="X 1", body="")
+    text = text.replace(
+        "source_licence: Public domain",
+        "source_licence: Public domain\ntext: A broker must keep records for five years.",
+    )
+    (tmp_path / "a.md").write_text(text)
+
+    (provision,) = LocalTextAdapter(tmp_path).provisions()
+
+    assert provision.text == "A broker must keep records for five years."
+
+
+def test_markdown_front_matter_text_and_body_are_rejected(tmp_path):
+    text = FRONT.format(pid="X 1", body="A dealer must file a report each quarter.")
+    text = text.replace(
+        "source_licence: Public domain",
+        "source_licence: Public domain\ntext: A broker must keep records for five years.",
+    )
+    (tmp_path / "a.md").write_text(text)
+
+    with pytest.raises(
+        SourceError,
+        match=(
+            r"a\.md: give the provision text either as 'text:' in the front matter "
+            r"or below it, not both"
+        ),
+    ):
+        list(LocalTextAdapter(tmp_path).provisions())
+
+
+def test_markdown_body_is_used_without_front_matter_text(tmp_path):
+    (tmp_path / "a.md").write_text(FRONT.format(pid="X 1", body="A firm shall file a report."))
+
+    (provision,) = LocalTextAdapter(tmp_path).provisions()
+
+    assert provision.text == "A firm shall file a report."
 
 
 def test_hidden_folders_are_skipped(tmp_path):
@@ -138,6 +209,8 @@ def test_text_ref_cannot_escape_root(tmp_path):
         ("text_ref", {"text_ref": []}),
         ("text_ref", {"text": None, "text_ref": ["body.txt"]}),
         ("retrieved_at", {"retrieved_at": [1]}),
+        ("timestamp", {"timestamp": [1]}),
+        ("timestamp", {"timestamp": "2026-13-45"}),
     ],
 )
 def test_invalid_optional_fields_name_source_file(tmp_path, capsys, field, overrides):
@@ -165,6 +238,16 @@ def test_yaml_retrieved_at_date_is_preserved(tmp_path):
     (tmp_path / "a.md").write_text(text)
     (prov,) = LocalTextAdapter(tmp_path).provisions()
     assert prov.retrieved_at == "2026-12-20"
+
+
+def test_yaml_timestamp_date_is_preserved(tmp_path):
+    text = FRONT.format(pid="X 1", body="A firm shall file.")
+    text = text.replace(
+        "source_licence: Public domain", "source_licence: Public domain\ntimestamp: 2026-12-20"
+    )
+    (tmp_path / "a.md").write_text(text)
+    (prov,) = LocalTextAdapter(tmp_path).provisions()
+    assert prov.timestamp == "2026-12-20"
 
 
 def test_missing_directory(tmp_path):
@@ -236,3 +319,17 @@ def test_exclude_skips_excluded_folder_only(tmp_path):
 
     provs = list(LocalTextAdapter(tmp_path, exclude=[excluded]).provisions())
     assert [p.provision_id for p in provs] == ["X 1", "X 2"]
+
+
+def test_eurlex_directory_skips_stray_files_only_with_filter(tmp_path, fixtures_dir):
+    stray = tmp_path / "00-index.html"
+    stray.write_text("<html/>")
+    shutil.copy(fixtures_dir / "cellar_32022R2554.xhtml", tmp_path / "32022R2554.xhtml")
+
+    expected = list(EurLexAdapter(["DORA"], path=tmp_path / "32022R2554.xhtml").provisions())
+    assert expected
+    assert list(EurLexAdapter(["DORA"], path=tmp_path).provisions()) == expected
+    with pytest.raises(SourceError) as exc:
+        list(EurLexAdapter([], path=tmp_path).provisions())
+    assert str(stray) in str(exc.value)
+    assert "CELEX" in str(exc.value)

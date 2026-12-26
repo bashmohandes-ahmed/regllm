@@ -238,7 +238,12 @@ class EurLexAdapter:
                 return
             wanted = set(self.celex)
             for file in user_files(self.path, (".xhtml", ".html", ".xml")):
-                celex = resolve_celex(file.stem)  # files are named after the act
+                try:
+                    celex = resolve_celex(file.stem)
+                except SourceError as exc:
+                    if wanted:
+                        continue
+                    raise SourceError(f"{file}: {exc}") from exc
                 if not wanted or celex in wanted:
                     yield celex, file.read_bytes(), None
             return

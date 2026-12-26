@@ -84,7 +84,16 @@ def test_record_requires_provenance_for_each_citation(provision):
         ("split", "dev"),
         ("generator", "gpt"),
         ("generator", "llm:"),
+        ("generator", "llm:   "),
+        ("generator", "llm:\t"),
+        ("generator", "human:"),
+        ("generator", "human: "),
+        ("generator", "humanoid"),
+        ("generator", "Human"),
+        ("generator", "template:x"),
         ("difficulty", 9),
+        ("difficulty", True),
+        ("difficulty", False),
         ("schema_version", True),
         ("schema_version", 1.0),
         ("schema_version", "1"),
@@ -130,6 +139,11 @@ def test_record_rejects_string_citation_even_when_it_matches_provenance(provisio
 
 def test_llm_generator_name_accepted(provision):
     make_record(provision, generator="llm:some-model").validate()
+
+
+@pytest.mark.parametrize("generator", ["human", "human:reviewer"])
+def test_human_generator_accepted(provision, generator):
+    make_record(provision, generator=generator).validate()
 
 
 def test_provision_needs_text_or_ref():
@@ -178,6 +192,19 @@ def test_empty_provision_field_error_is_unchanged(value):
 def test_provision_rejects_bad_jurisdiction():
     with pytest.raises(SchemaError, match="jurisdiction"):
         make_provision(jurisdiction="us").validate()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("jurisdiction", "US\n"), ("language", "en\n")],
+)
+def test_provision_rejects_trailing_newline_codes(field, value):
+    with pytest.raises(SchemaError, match=field):
+        make_provision(**{field: value}).validate()
+
+
+def test_provision_accepts_plain_jurisdiction_and_language():
+    make_provision(jurisdiction="US", language="en").validate()
 
 
 def test_unknown_fields_rejected(provision):
@@ -255,3 +282,142 @@ def test_records_file_with_a_utf8_bom_reads_back_equal(tmp_path, provision):
     bom.write_text(plain.read_text(encoding="utf-8"), encoding="utf-8-sig")
     assert bom.read_bytes().startswith(b"\xef\xbb\xbf")
     assert read_records(bom) == [record]
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"labels": []},
+        {"labels": "approve", "expected_label": "approve"},
+        {"labels": ["approve", "approve"], "expected_label": "approve"},
+        {"labels": ["Approve"], "expected_label": "Approve"},
+        {"labels": [1], "expected_label": 1},
+        {"labels": [[]], "expected_label": "approve"},
+        {"labels": [" "], "expected_label": " "},
+        {"labels": ["two words"], "expected_label": "two words"},
+        {"labels": ["approve"], "expected_label": "reject"},
+        {"labels": ["approve"]},
+        {"expected_label": "approve"},
+        {"labels": ["approve"], "expected_label": []},
+    ],
+)
+def test_explicit_verdict_metadata_validation(provision, metadata):
+    with pytest.raises(SchemaError, match="metadata.(labels|expected_label)"):
+        make_record(provision, task="compliance_check", metadata=metadata).validate()
+
+
+def test_explicit_labels_survive_record_round_trip(tmp_path, provision):
+    record = make_record(
+        provision,
+        task="compliance_check",
+        reference="Escalate. More evidence is needed.",
+        metadata={
+            "labels": ["approve", "reject", "escalate", "modify"],
+            "expected_label": "escalate",
+        },
+    )
+    path = tmp_path / "labels.jsonl"
+    write_jsonl(path, [record])
+    assert read_records(path) == [record]
+    assert record.schema_version == 1
+
+
+@pytest.mark.parametrize("reference", ["Yes. Wrong", "Approved.", "Reject.", "***"])
+def test_explicit_verdict_reference_must_match(provision, reference):
+    record = make_record(
+        provision,
+        task="compliance_check",
+        reference=reference,
+        metadata={"labels": ["approve", "escalate"], "expected_label": "approve"},
+    )
+    with pytest.raises(SchemaError, match="reference must open with metadata.expected_label"):
+        record.validate()
+
+
+@pytest.mark.parametrize("reference", ["Approve.", "APPROVE:", "  **approve**."])
+def test_explicit_verdict_reference_normalisation(provision, reference):
+    record = make_record(
+        provision,
+        task="compliance_check",
+        reference=reference,
+        metadata={"labels": ["approve", "escalate"], "expected_label": "approve"},
+    )
+    record.validate()
+    from regllm.graders import verdict_score
+
+    assert verdict_score(record, reference) == 1
+
+
+def test_explicit_verdict_requires_compliance_check(provision):
+    record = make_record(
+        provision,
+        reference="Approve.",
+        metadata={"labels": ["approve", "escalate"], "expected_label": "approve"},
+    )
+    with pytest.raises(SchemaError, match="requires task compliance_check"):
+        record.validate()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2024-01-01",
+        "2024-01-01T10:00",
+        "2024-01-01 10:00:05",
+        "2024-01-01T10:00:05.123456Z",
+        "2024-01-01T10:00:05+09:00",
+    ],
+)
+def test_provision_accepts_extended_iso_timestamp(value):
+    provision = make_provision(timestamp=value)
+    provision.validate()
+    loaded = Provision.from_dict(provision.to_dict())
+    assert loaded.timestamp == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "   ",
+        "2024-13-45",
+        "20240101",
+        "2024-W01-1",
+        "2024-01-01Z",
+        "2024-01-01T10",
+        "last Tuesday",
+        20240101,
+    ],
+)
+def test_provision_rejects_invalid_timestamp(value):
+    with pytest.raises(SchemaError, match="timestamp"):
+        make_provision(timestamp=value).validate()
+
+
+def test_provision_from_dict_still_rejects_unknown_fields(provision):
+    data = provision.to_dict()
+    data["decided_at"] = "2024-01-01"
+    with pytest.raises(SchemaError, match="unknown field"):
+        Provision.from_dict(data)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        {},
+        ["UK"],
+        "UK",
+        {"1 TEST 1.1": ""},
+        {"1 TEST 1.1": " "},
+        {"1 TEST 1.1": 1},
+        {"1 TEST 1.1": None},
+        {"1 TEST 1.1": "UK", "": "AE"},
+        {"1 TEST 1.2": "UK"},
+        {"1 TEST 1.1": "UK", "1 TEST 1.2": "AE"},
+    ],
+)
+def test_citation_jurisdictions_validation(provision, value):
+    make_record(provision, metadata={"citation_jurisdictions": {"1 TEST 1.1": "UK"}}).validate()
+    with pytest.raises(SchemaError, match="metadata.citation_jurisdictions must"):
+        make_record(provision, metadata={"citation_jurisdictions": value}).validate()

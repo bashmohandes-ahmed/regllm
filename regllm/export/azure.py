@@ -21,9 +21,11 @@ from regllm.export.base import (
     Target,
     chat_messages,
     citation_note,
+    jurisdiction_fields,
     prompt_messages,
     require_rows,
     split_file_names,
+    verdict_fields,
 )
 from regllm.export.grader_files import openai_python_grader_source, rubric
 from regllm.export.preference import openai_dpo_row, write_pair_files
@@ -96,9 +98,9 @@ Files: {", ".join(f"`{n}`" for n in names)} — one
 `{{"input": {{"messages": [...]}}, "preferred_output": [...], "non_preferred_output": [...]}}`
 object per line.
 
-Rows come only from Yes/No compliance checks. The preferred answer is the
+Rows come from compliance checks with a deterministic alternative. The preferred answer is the
 regllm reference; the non-preferred answer is the same text with the verdict
-reversed (the reference of the record's twin question), so both cite and quote
+replaced (for Yes/No, the record's twin question; for explicit labels, another allowed label), so both cite and quote
 the same provision and differ only in the verdict. {citation_note()}
 
 ## Upload and train
@@ -119,6 +121,13 @@ job = client.fine_tuning.jobs.create(
 
 
 def rft_row(record) -> dict:
+    verdict = verdict_fields(record)
+    context = (
+        f"Allowed labels: {', '.join(verdict['labels'])}\n"
+        f"Expected label: {verdict['expected_label']}\n"
+        if verdict
+        else ""
+    )
     return {
         "messages": prompt_messages(record),
         "reference": record.reference,
@@ -126,6 +135,11 @@ def rft_row(record) -> dict:
         "task": record.task,
         "regllm_id": record.id,
         "provenance": dict(record.provenance),
+        "labels": [],
+        "expected_label": "",
+        **verdict,
+        "verdict_context": context,
+        **jurisdiction_fields(record),
     }
 
 
@@ -144,7 +158,8 @@ def score_model_grader(model: str = RUBRIC_GRADER_MODEL, verdict_gate: bool = Fa
             {
                 "role": "user",
                 "content": (
-                    "Task type: {{ item.task }}\nCitations: {{ item.citations }}\n\n"
+                    "Task type: {{ item.task }}\nCitations: {{ item.citations }}\n"
+                    "{{ item.verdict_context }}\n"
                     "Reference answer:\n{{ item.reference }}\n\n"
                     "Answer to grade:\n{{ sample.output_text }}"
                 ),
@@ -176,7 +191,7 @@ def write_rft(ctx: ExportContext) -> None:
 | `grader_score_model.json` | Alternative LLM rubric grader (`score_model`); set `model` to a grader model you can use |
 | `provenance.jsonl` | One line per row: file, line, citations, provenance hashes, source URLs |
 
-The python grader returns a score in [0, 1]: 0.4 for the verdict (Yes/No
+The python grader returns a score in [0, 1]: 0.4 for the verdict (Yes/No or explicit-label
 compliance checks), 0.3 for naming the citations and 0.3 for grounding in the
 reference; tasks without a verdict split the weight between citation and
 grounding. Python graders run without network access.

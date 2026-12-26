@@ -16,6 +16,7 @@ from typing import Any
 from regllm.errors import SourceError
 from regllm.schema import POSITIONS
 from regllm.sources import (
+    australia,
     brazil,
     ecfr,
     eurlex,
@@ -182,6 +183,16 @@ def _egov(o: SourceOptions, client: HttpClient, clock: Clock) -> SourceAdapter:
     return japan.EgovAdapter(o.act, articles=o.articles, path=o.path, client=client, clock=clock)
 
 
+def _frl(o: SourceOptions, client: HttpClient, clock: Clock) -> SourceAdapter:
+    if o.path:
+        raise SourceError(
+            "--source au-frl does not read saved files (--path); for a machine without network "
+            "access, run 'regllm fetch' elsewhere and give its output folder to 'regllm build'"
+        )
+    select = _need(o.select, "--select", "au-frl")
+    return australia.FrlAdapter(select, date=o.date, client=client, clock=clock)
+
+
 #: Sources whose law text the user may mark ``ships`` with --law-text-ships.
 LAW_TEXT_SHIPS = ("uae-federal", "ksa-boe")
 
@@ -222,6 +233,14 @@ SOURCES: dict[str, SourceSpec] = {
             False,
             "user-files",
             _files(japan.JLT),
+        ),
+        # Australia
+        SourceSpec(
+            "au-frl",
+            "Australia's Federal Register of Legislation",
+            True,
+            australia.POSITION,
+            _frl,
         ),
         # United Arab Emirates
         SourceSpec(

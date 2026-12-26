@@ -15,7 +15,8 @@ Yes/No verdict:
 Both answers cite the same provision and quote the same text, so the only
 difference the model can learn from is the verdict. Records of other tasks
 have no deterministic wrong answer and are skipped (the export reports how
-many).
+many). Explicit-label checks replace the first label in the reference with
+the first different allowed label, when one exists.
 """
 
 from __future__ import annotations
@@ -23,14 +24,25 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from regllm.graders import _YES_NO
 from regllm.schema import Record
 
 REVERSAL = "The statement reverses the requirement."
 # Punctuation that belongs to the verdict: "Yes.", "No,", "No:", "Yes - ", "Yes\u2014". A hyphen
 # only counts before a space, so "-5" keeps its sign.
-_AFTER = r"\b[.,:;!]*\s*(?:(?:[\u2013\u2014]|-+(?=\s))\s*)?"
-_YES = re.compile(r"^\s*Yes" + _AFTER, re.IGNORECASE)
-_NO = re.compile(r"^\s*No" + _AFTER + r"(?:" + re.escape(REVERSAL) + r"\s*)?", re.IGNORECASE)
+_PUNCTUATION = ".,:;!"
+_AFTER = re.compile(rf"^[{_PUNCTUATION}]*\s*(?:(?:[\u2013\u2014]|-+(?=\s))\s*)?")
+_LEADING_REVERSAL = re.compile(r"^" + re.escape(REVERSAL) + r"\s*", re.IGNORECASE)
+_CLOSERS = {
+    "*": "*",
+    "`": "`",
+    '"': '"',
+    "'": "'",
+    "“": "”",
+    "‘": "’",
+    "(": ")",
+    "[": "]",
+}
 
 
 @dataclass(frozen=True)
@@ -43,14 +55,43 @@ class PreferencePair:
 def reverse_verdict(reference: str) -> str | None:
     """The reference with its Yes/No verdict reversed; ``None`` without a verdict.
 
-    Punctuation after the old verdict goes with it: ``"No, the firm ..."`` becomes
-    ``"Yes. the firm ..."``. The rest of the text is not changed.
+    Wrappers and punctuation belonging to the old verdict go with it:
+    ``"No, the firm ..."`` becomes ``"Yes. the firm ..."``.
     """
-    if _YES.match(reference):
-        return f"No. {REVERSAL} " + _YES.sub("", reference, count=1)
-    if _NO.match(reference):
-        return "Yes. " + _NO.sub("", reference, count=1)
-    return None
+    verdict = _YES_NO.match(reference)
+    if verdict is None:
+        return None
+
+    rest = reference[verdict.end() :]
+    # Remove only matching closing markers attached to the verdict, so markers
+    # opening the explanation (e.g. "Yes. **Required**") stay in the answer.
+    after_punctuation = rest.lstrip(_PUNCTUATION)
+    for opener in reversed(reference[: verdict.start(1)].rstrip()):
+        closer = _CLOSERS.get(opener)
+        if closer is None or not after_punctuation.startswith(closer):
+            break
+        after_punctuation = rest = after_punctuation[1:]
+
+    rest = _AFTER.sub("", rest, count=1)
+    if verdict.group(1).lower() == "yes":
+        return f"No. {REVERSAL} " + rest
+    return "Yes. " + _LEADING_REVERSAL.sub("", rest, count=1)
+
+
+def _wrong_label(record: Record) -> str | None:
+    labels = record.metadata["labels"]
+    expected = record.metadata["expected_label"]
+    match = re.match(r"^\W*(\w+)", record.reference)
+    alternative = next((label for label in labels if label != expected), None)
+    if not match or match.group(1).lower() != expected or alternative is None:
+        return None
+    original = match.group(1)
+    if original.isupper():
+        alternative = alternative.upper()
+    elif original.istitle():
+        alternative = alternative.capitalize()
+    start, end = match.span(1)
+    return record.reference[:start] + alternative + record.reference[end:]
 
 
 def preference_pairs(records: list[Record]) -> tuple[list[PreferencePair], int]:
@@ -58,7 +99,9 @@ def preference_pairs(records: list[Record]) -> tuple[list[PreferencePair], int]:
     pairs = []
     skipped = 0
     for r in records:
-        rejected = reverse_verdict(r.reference) if r.task == "compliance_check" else None
+        rejected = None
+        if r.task == "compliance_check":
+            rejected = _wrong_label(r) if r.metadata.get("labels") else reverse_verdict(r.reference)
         if rejected is None:
             skipped += 1
             continue
@@ -96,11 +139,13 @@ def write_pair_files(
     if required:
         require_rows(ctx, target, len(names))
     elif not names:
-        ctx.warn(f"{target}: no Yes/No compliance checks, so no preference files written")
+        ctx.warn(
+            f"{target}: no compliance checks with a deterministic rejected answer, so no preference files written"
+        )
         return names
     if total_skipped:
         ctx.warn(
-            f"{target}: {total_skipped} records without a Yes/No verdict have no "
+            f"{target}: {total_skipped} records without a reversible verdict have no "
             "deterministic rejected answer and were skipped"
         )
     return names

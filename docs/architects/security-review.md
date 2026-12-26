@@ -22,7 +22,7 @@ version.
 
 | Command | Outbound connections | Data sent |
 | --- | --- | --- |
-| `regllm fetch --source` `ecfr`, `eurlex`, `uk-legislation`, `sg-statutes`, `india-code`, `br-planalto`, `br-bcb`, `jp-egov`, `uae-cma`, `vara`, `ksa-cma` (or `build` with those flags and no `--path`) | That source's official site, through your proxy if set | HTTP GET requests for public pages; nothing about you except the `regllm` User-Agent |
+| `regllm fetch --source` `ecfr`, `eurlex`, `uk-legislation`, `sg-statutes`, `india-code`, `br-planalto`, `br-bcb`, `jp-egov`, `au-frl`, `uae-cma`, `vara`, `ksa-cma` (or `build` with those flags and no `--path`) | That source's official site, through your proxy if set | HTTP GET requests for public pages; nothing about you except the `regllm` User-Agent |
 | `regllm fetch` / `build` with `--path`, or `--source` `fca`, `mas`, `sebi`, `rbi`, `ifsca`, `br-cvm`, `jp-fsa`, `jp-jlt`, `uae-federal`, `cbuae`, `dfsa`, `difc`, `adgm`, `ksa-boe` or `sama` | None | None |
 | `regllm build` on a local corpus | None | None |
 | Any command with `--offline` or `REGLLM_OFFLINE=1` | None; network sources refuse to start | None |
@@ -31,6 +31,11 @@ version.
 | `regllm export` | None | None. Upload is a separate step you run with the vendor's tools |
 | `regllm eval` | None | None |
 | Installing the package | Your package index or mirror, unless you use a wheelhouse | Package requests only |
+
+`REGLLM_OFFLINE` accepts `1`, `true`, `yes` and `on` for offline mode;
+`0`, `false`, `no`, `off`, an empty value or an unset variable mean online.
+Values are case-insensitive and surrounding whitespace is ignored. Any other
+value is an error before a network source starts.
 
 Generated grader code runs in your cloud account, not on the machine running
 regllm. Only one optional file makes calls: `lambda_grader/rlaif_handler.py`

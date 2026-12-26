@@ -15,6 +15,7 @@ import regllm.sources.http as http
 from regllm.cli import main
 from regllm.errors import SourceError
 from regllm.sources import SOURCES, SourceOptions, create_adapter
+from regllm.sources._split import strip_annotations
 from regllm.sources.brazil import act_name, parse_bcb_act
 from regllm.sources.http import DEFAULT_USER_AGENT, HttpResponse
 from tests.fakes import FakeFetch, FakeTime, client, fixed_clock
@@ -485,6 +486,61 @@ def test_uae_federal_user_files_and_law_text_ships(tmp_path):
         "Federal Decree-Law No. (99) of 2030, unofficial English translation via "
         "uaelegislation.gov.ae; the Arabic text prevails."
     )
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Added value tax returns shall be filed monthly by every firm.",
+        "Amended returns shall be filed within thirty days.",
+        "Replaced certificates shall be retained for inspection.",
+        "Inserted clauses shall remain part of the policy.",
+        "Substituted assets shall meet the same requirements.",
+    ],
+)
+def test_strip_annotations_preserves_law_sentences(sentence):
+    assert strip_annotations(sentence) == sentence
+
+
+@pytest.mark.parametrize("verb", ["Amended", "Replaced", "Added", "Inserted", "Substituted"])
+def test_strip_annotations_removes_amendment_notes(verb):
+    text = f"  {verb.upper()} by Test Law No. 5 of 2020\nA firm shall keep records."
+    assert strip_annotations(text) == "A firm shall keep records."
+
+
+def test_cli_fetch_law_text_ships_keeps_provisions_beginning_added(tmp_path, capsys):
+    first = "Added value tax returns shall be filed monthly by every firm."
+    second = "A licensed firm shall keep records for five years."
+    source = write(
+        tmp_path / "src",
+        "law.txt",
+        f"Article 1\n{first}\nAmended by Test Law No. 5 of 2020\nArticle 2\n{second}\n",
+    )
+    out = tmp_path / "out"
+    assert (
+        main(
+            [
+                "fetch",
+                "--offline",
+                "--source",
+                "uae-federal",
+                "--law-text-ships",
+                "--path",
+                str(source),
+                "-o",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    assert "provisions: 2" in capsys.readouterr().out
+    rows = [
+        json.loads(line)
+        for line in (out / "uae-federal.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert [row["provision_id"] for row in rows] == ["law, Article 1", "law, Article 2"]
+    assert [row["text"] for row in rows] == [first, second]
+    assert {row["position"] for row in rows} == {"ships"}
 
 
 def test_law_text_ships_only_where_allowed(tmp_path):

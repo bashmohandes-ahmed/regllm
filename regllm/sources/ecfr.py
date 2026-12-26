@@ -16,6 +16,7 @@ contacts sec.gov.
 
 from __future__ import annotations
 
+import datetime
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -49,7 +50,7 @@ MIN_INTERVAL = 1.0
 _TEXT_TAGS = {"P", "FP"}
 _SKIP_TAGS = {"HEAD", "CITA", "SECAUTH", "AUTH", "SOURCE", "EDNOTE", "FTNT", "HD1", "HED"}
 _HEAD_RE = re.compile(r"^§+\s*(?P<num>\S+)\s*(?P<title>.*?)\.?$")
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 
 # (title, first part, last part) -> regulator. Used only to label provisions;
 # pass ``regulator=`` in a selection to override.
@@ -216,8 +217,14 @@ class EcfrAdapter:
         self.path = Path(path) if path else None
         if not self.selections and self.path is None:
             raise SourceError("eCFR: give at least one selection, e.g. title=17,part=240")
-        if date is not None and not _DATE_RE.match(date):
-            raise SourceError(f"eCFR date must be YYYY-MM-DD, got {date!r}")
+        if date is not None:
+            error = f"eCFR date must be YYYY-MM-DD, got {date!r}"
+            if not _DATE_RE.match(date):
+                raise SourceError(error)
+            try:
+                datetime.date.fromisoformat(date)
+            except ValueError as exc:
+                raise SourceError(error) from exc
         if self.path is not None and date is None:
             raise SourceError(
                 "eCFR: reading saved files (--path) needs --date, the date the text is "

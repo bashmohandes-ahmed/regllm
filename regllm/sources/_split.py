@@ -6,7 +6,7 @@ own splitter in :mod:`regllm.sources.brazil`.
 
 A text is split at the first kind of heading it contains, in this order:
 
-1. articles: ``Article 5``, ``Article (5): Definitions``, ``Section 5``,
+1. articles: ``Article 5``, ``Article (5): Definitions``, ``ARTICLE 5``, ``Section 5``,
    ``المادة (5)``, ``المادة الخامسة``, ``第五条``, ``第二十四条の二``;
 2. rule references at the start of a line: ``GEN 2.2.1``, ``COBS 3.1.1``;
 3. Japanese guideline sections: ``Ⅱ－２－１``;
@@ -29,12 +29,14 @@ from regllm.text import word_tokens
 _KANJI_NUM = "一二三四五六七八九十百千〇"
 _JA_NUM = f"[{_KANJI_NUM}0-9０-９]+"
 
+# Upper case is common in official PDFs. Lower case stays out: a wrapped line such as
+# "article 5." is a reference, not a heading.
 ARTICLE_EN = re.compile(
-    r"^Article\s*(?P<open>[(\[])?\s*(?P<num>\d{1,4}[A-Za-z]?(?:\s?(?:bis|ter))?(?:[-–]\d{1,3})*)"
+    r"^(?:Article|ARTICLE)\s*(?P<open>[(\[])?\s*(?P<num>\d{1,4}[A-Za-z]?(?:\s?(?:bis|ter))?(?:[-–]\d{1,3})*)"
     r"\s*[)\]]?(?P<sep>\s*[:.\-–—]\s*|\s+|$)(?P<rest>.*)$"
 )
 SECTION_EN = re.compile(
-    r"^Section\s+(?P<num>\d{1,4}[A-Z]{0,2})(?P<sep>\s*[:.\-–—]\s*|\s+|$)(?P<rest>.*)$"
+    r"^(?:Section|SECTION)\s+(?P<num>\d{1,4}(?:[A-Z]{1,2}|[a-z]{1,2})?)(?P<sep>\s*[:.\-–—]\s*|\s+|$)(?P<rest>.*)$"
 )
 ARTICLE_AR = re.compile(
     r"^(?:ال)?مادة\s*(?P<open>[(\[﴿])?\s*(?P<num>\d{1,4})\s*[)\]﴾]?"
@@ -266,7 +268,7 @@ def unit_citation(instrument: str, unit: Unit, language: str, paragraph_word: st
 # ------------------------------------------------- --law-text-ships cleaning
 
 _ANNOTATION_LINE = re.compile(
-    r"^\s*(?:\*+|notes?\s*[:：]|amended\b|replaced\b|added\b|inserted\b|substituted\b|"
+    r"^\s*(?:\*+|notes?\s*[:：]|(?:amended|replaced|added|inserted|substituted)\s+by\b|"
     r"repealed\s+by\b|cancelled\s+by\b|this\s+(?:article|clause|paragraph|item|provision)\s+"
     r"(?:was|has\s+been)\b|ملاحظة|عُ?دِّ?لت|معدلة|استُ?بدلت|أُ?ضيفت|اضيفت|أُ?لغيت|الغيت|حُ?ذفت)",
     re.IGNORECASE,

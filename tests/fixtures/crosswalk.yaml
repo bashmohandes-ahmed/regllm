@@ -1,0 +1,8 @@
+topic: anti-fraud and record-keeping obligations
+links:
+  - source_provision_id: 17 CFR 240.10b-5
+    target_provision_id: UK FCA COBS 1.1.1
+    relation: broader
+    note: US Rule 10b-5 prohibits fraud broadly in connection with securities transactions, whereas UK COBS 1.1.1 scopes general conduct rules.
+    author_role: compliance-counsel
+    reviewed: 2026-12-20

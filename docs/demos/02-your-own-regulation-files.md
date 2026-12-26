@@ -55,6 +55,7 @@ uv run regllm stats out/demo/my-rules
 ```text
 provisions: 3
 records:    18 kept, 0 rejected (train 12, eval 6)
+grounding:  template 0.6, llm 0.3, human 0
 written to: out/demo/my-rules
 18/18 records passed heuristic checks, with provisions
 records: 18
@@ -139,6 +140,7 @@ uv run regllm build out/demo/changed-rules -o out/demo/changed-build
 ```text
 provisions: 3
 records:    18 kept, 0 rejected (train 12, eval 6)
+grounding:  template 0.6, llm 0.3, human 0
 written to: out/demo/changed-build
 ```
 

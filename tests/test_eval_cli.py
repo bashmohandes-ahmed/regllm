@@ -59,6 +59,19 @@ def test_evaluate_accepts_single_chat_message_dict(built):
     assert chat.overall["score"] == plain.overall["score"]
 
 
+@pytest.mark.parametrize("as_list", [False, True], ids=["object", "list"])
+def test_evaluate_accepts_content_parts(built, as_list):
+    records = read_records(built / "records.jsonl")
+    record = next(r for r in records if r.split == "eval" and r.task == "compliance_check")
+    plain = evaluate(records, [{"id": record.id, "answer": record.reference}])
+    assert plain.overall["verdict"] == 1.0
+
+    part = {"type": "text", "text": record.reference}
+    answer = [part] if as_list else part
+    wrapped = evaluate(records, [{"id": record.id, "answer": answer}])
+    assert wrapped.overall == plain.overall
+
+
 def overall_for_answer(built, make_answer):
     """Overall scores when one qa record is answered with ``make_answer(record)``."""
     records = read_records(built / "records.jsonl")
@@ -160,3 +173,23 @@ def test_export_verdict_gate_flag(built, tmp_path, capsys):
     assert "VERDICT_GATE = True" in (out / "reward.py").read_text(encoding="utf-8")
     assert main([*args, "--to", "trl-sft", "-o", str(tmp_path / "sft")]) == 1
     assert "target trl-sft writes no grader" in capsys.readouterr().err
+
+
+def test_eval_explicit_label_verdict_gate_flag(built, tmp_path, capsys):
+    from regllm.schema import write_jsonl
+
+    records = read_records(built / "records.jsonl")
+    record = next(r for r in records if r.task == "compliance_check")
+    body = f" See {record.citations[0]} for the evidence."
+    record.reference = "Escalate." + body
+    record.metadata.update(labels=["approve", "reject", "escalate"], expected_label="escalate")
+    record_file = tmp_path / "labels.jsonl"
+    write_jsonl(record_file, [record])
+    preds = tmp_path / "preds.jsonl"
+    preds.write_text(json.dumps({"id": record.id, "answer": "Approve." + body}), encoding="utf-8")
+    args = ["eval", str(preds), "--records", str(record_file), "--json"]
+    capsys.readouterr()
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["overall"]["score"] > 0
+    assert main([*args, "--verdict-gate"]) == 0
+    assert json.loads(capsys.readouterr().out)["overall"]["score"] == 0

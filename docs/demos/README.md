@@ -21,6 +21,10 @@ dependencies are installed. Nothing is uploaded and no model is trained.
 - The first `uv run` installs the dependencies, which needs network access
   once. After that, every command here runs offline. To make sure, set
   `REGLLM_OFFLINE=1`; regllm then refuses any network access.
+  Accepted offline values are `1`, `true`, `yes` and `on`; `0`, `false`, `no`,
+  `off`, an empty value or an unset variable mean online. Values are
+  case-insensitive and surrounding whitespace is ignored. Any other value
+  is an error before a network source starts.
 - Demos 3 and 4 reuse the records that demo 1 builds in `out/try/records`.
   Demo 4 also reuses the exports from demo 3.
 - Every file the demos write goes under `out/`. Delete it with `make clean`

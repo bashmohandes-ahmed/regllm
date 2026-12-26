@@ -20,7 +20,8 @@ each cited provision's text). The last two let you trace a reward back to the ex
 regllm's `regllm.graders.grade`. The reward is in [0, 1] and is built from three components, which are returned
 next to it:
 
-- `citation`: the fraction of the row's citations that the reply names.
+- `citation`: the fraction of the row's citations that the reply names. When a row has `citation_jurisdictions`
+  (its citations span two or more jurisdictions), this is the lowest fraction of any one jurisdiction.
 - `grounding`: the recall of the reference answer's content words (words longer than three characters) in the reply.
 - `verdict`: for a Yes/No `compliance_check`, 1.0 when the reply opens with the right Yes or No and 0.0 otherwise.
   For other task types it is `null`.

@@ -22,12 +22,18 @@ from regllm.export.base import (
     chat_messages,
     citation_note,
     flat_prompt,
+    jurisdiction_fields,
     prompt_messages,
     require_rows,
     split_file_names,
+    verdict_fields,
 )
 from regllm.export.chat import trl_grpo_row
-from regllm.export.grader_files import mlflow_scorer_source, trl_reward_source
+from regllm.export.grader_files import (
+    mlflow_scorer_source,
+    pydantic_evals_evaluator_source,
+    trl_reward_source,
+)
 
 CSV_COLUMNS = ("prompt", "completion", "regllm_id", "task", "citations", "provenance")
 
@@ -135,6 +141,8 @@ def mlflow_row(record) -> dict:
             "citations": list(record.citations),
             "task": record.task,
             "regllm_id": record.id,
+            **verdict_fields(record),
+            **jurisdiction_fields(record),
         },
     }
 
@@ -182,6 +190,72 @@ Or score saved answers without MLflow:
     )
 
 
+def write_pydantic_evals(ctx: ExportContext) -> None:
+    recs = ctx.records_for("eval")
+    if not recs:
+        raise ExportError(
+            "pydantic-evals exports evaluation data only: it needs eval records "
+            "(use --split eval or --split all)"
+        )
+    cases = [
+        {
+            "name": r.id,
+            "inputs": {"messages": prompt_messages(r)},
+            "expected_output": r.reference,
+            "metadata": {
+                "reference": r.reference,
+                "citations": list(r.citations),
+                "task": r.task,
+                "regllm_id": r.id,
+                **verdict_fields(r),
+                **jurisdiction_fields(r),
+            },
+        }
+        for r in recs
+    ]
+    # Dataset is a single JSON document, not JSONL. Keep provenance's
+    # one-based line field as the case ordinal and include a precise pointer.
+    dataset_name = "eval_dataset.json"
+    dataset = {"name": "regllm eval", "cases": cases, "evaluators": ["RegllmScore"]}
+    ctx.write_text(dataset_name, json.dumps(dataset, ensure_ascii=False, indent=2) + "\n")
+    for index, record in enumerate(recs):
+        ctx.add_provenance(dataset_name, index + 1, record, json_pointer=f"/cases/{index}")
+    ctx.write_text("regllm_pydantic_evals.py", pydantic_evals_evaluator_source(ctx.verdict_gate))
+    ctx.finish(
+        """# Pydantic AI / Pydantic Evals
+
+This export contains only the held-out eval split. Install `pydantic-evals`
+and `pydantic-ai-slim` in your evaluation environment (Python 3.11+ for the
+version tested here). regllm itself does not require either package.
+
+| File | What it is |
+| --- | --- |
+| `eval_dataset.json` | One named Pydantic Evals case per eval record, with prompt messages, reference answer, citations and task |
+| `regllm_pydantic_evals.py` | Standalone deterministic `RegllmScore` evaluator |
+| `provenance.jsonl` | One row per case, with one-based case ordinal (`line`), JSON pointer, regllm id and source provenance |
+
+```python
+from pydantic_evals import Dataset
+from regllm_pydantic_evals import RegllmScore
+
+dataset = Dataset.from_file("eval_dataset.json", custom_evaluator_types=[RegllmScore])
+
+async def task(inputs: dict) -> str:
+    result = await agent.run(inputs["messages"][-1]["content"])
+    return result.output
+
+report = dataset.evaluate_sync(task)
+report.print()
+```
+
+Replace `agent` with your configured Pydantic AI agent. The case includes all
+prompt messages; preserve any system instructions and history when adapting
+the example to your agent. The evaluator scores answer text only and makes no
+network calls. A score is not a certificate of legal correctness.
+"""
+    )
+
+
 TARGETS = [
     Target(
         "snowflake",
@@ -197,5 +271,13 @@ TARGETS = [
         write_mlflow,
         has_grader=True,
         aliases=("databricks",),
+    ),
+    Target(
+        "pydantic-evals",
+        "pydantic-evals",
+        "Pydantic Evals Dataset + Evaluator over the scoring core",
+        write_pydantic_evals,
+        aliases=("pydantic-ai",),
+        has_grader=True,
     ),
 ]

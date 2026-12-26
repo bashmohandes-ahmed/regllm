@@ -1,5 +1,6 @@
 """Source adapters that produce :class:`~regllm.schema.Provision` objects."""
 
+from regllm.sources.australia import FrlAdapter
 from regllm.sources.base import SourceAdapter
 from regllm.sources.brazil import BcbAdapter, CvmFilesAdapter, PlanaltoAdapter
 from regllm.sources.documents import DocumentFilesAdapter, DocumentSource, FetchedPagesAdapter
@@ -27,6 +28,7 @@ __all__ = [
     "EurLexAdapter",
     "FcaHandbookAdapter",
     "FetchedPagesAdapter",
+    "FrlAdapter",
     "IndiaCodeAdapter",
     "LexcoreCorpusAdapter",
     "LocalTextAdapter",

@@ -31,6 +31,7 @@ from regllm.errors import SourceError
 from regllm.schema import Provision
 from regllm.sources._split import split_units, strip_annotations, unit_citation
 from regllm.sources._util import (
+    PDF_HELP,
     Clock,
     ascii_digits,
     clean,
@@ -44,11 +45,6 @@ from regllm.sources._util import (
 from regllm.sources.http import HttpClient
 
 SUFFIXES = (".txt", ".md", ".markdown", ".html", ".htm")
-PDF_HELP = (
-    "regllm does not read PDFs. Convert the file to text yourself, for example with "
-    "'pdftotext -layout FILE.pdf FILE.txt' (poppler-utils) or by saving it as text from "
-    "your PDF reader, check the result, and pass it with --path FILE.txt"
-)
 
 
 @dataclass(frozen=True)
@@ -311,7 +307,7 @@ class FetchedPagesAdapter:
                 raise SourceError(f"{self.path} is a PDF. {PDF_HELP}")
             root = self.path if self.path.is_dir() else self.path.parent
             for file in user_files(self.path, SUFFIXES):
-                raw = file.read_text(encoding="utf-8", errors="replace")
+                raw = file.read_text(encoding="utf-8-sig", errors="replace")
                 rel = file.relative_to(root).as_posix()
                 url = self.urls[0] if self.urls else self.spec.source_url
                 if file.suffix.lower() in (".html", ".htm"):

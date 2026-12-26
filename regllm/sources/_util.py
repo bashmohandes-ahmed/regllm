@@ -20,6 +20,12 @@ _DOCTYPE = re.compile(rb"<!DOCTYPE[^>\[]*(\[[^\]]*\])?\s*>", re.IGNORECASE)
 #: Documentation files a folder may hold that are not regulation text.
 IGNORED_NAMES = {"readme.md", "readme.txt", "readme.markdown"}
 
+PDF_HELP = (
+    "regllm does not read PDFs. Convert the file to text yourself, for example with "
+    "'pdftotext -layout FILE.pdf FILE.txt' (poppler-utils) or by saving it as text from "
+    "your PDF reader, check the result, and pass it with --path FILE.txt"
+)
+
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -63,12 +69,17 @@ def parse_xml(data: bytes, where: str) -> ET.Element:
 def user_files(path: str | Path, suffixes: tuple[str, ...]) -> list[Path]:
     """Files under ``path`` (a file or a directory) with one of ``suffixes``.
 
-    A file named directly is returned as given, even a README. Under a
+    A supported file named directly is returned as given, even a README. Under a
     directory, files in hidden folders (such as ``.ipynb_checkpoints``) and
     README files in any letter case are skipped, as ``regllm build DIR`` does.
     """
     root = Path(path)
     if root.is_file():
+        if root.suffix.lower() not in suffixes:
+            accepted = "/".join(suffixes)
+            if root.suffix.lower() == ".pdf":
+                raise SourceError(f"{root} is a PDF (accepted suffixes: {accepted}). {PDF_HELP}")
+            raise SourceError(f"{root}: unsupported file suffix; expected {accepted}")
         return [root]
     if not root.is_dir():
         raise SourceError(f"path not found: {root}")
@@ -184,12 +195,32 @@ def html_to_text(html: str, *, drop: frozenset[str] = frozenset(), wrap: bool = 
     return "\n".join(line for line in lines if line)
 
 
+_MD_EMPHASIS_PATTERNS = (
+    re.compile(r"\*\*([^\s*](?:.*?[^\s*])?)\*\*"),
+    re.compile(r"(?<!\w)__([^\s_](?:.*?[^\s_])?)__(?!\w)"),
+    re.compile(r"(?<!\*)\*([^\s*](?:[^*]*?[^\s*])?)\*(?!\*)"),
+    re.compile(r"(?<!\w)_([^\s_](?:[^_]*?[^\s_])?)_(?!\w)"),
+)
+
+
+def _strip_markdown_emphasis(line: str) -> str:
+    """Remove paired Markdown emphasis markers while keeping identifiers and lone markers."""
+    for pattern in _MD_EMPHASIS_PATTERNS:
+        line = pattern.sub(r"\1", line)
+    return line
+
+
 def read_user_text(path: Path) -> str:
     """Read a user-supplied text, markdown or HTML file as plain text lines."""
-    raw = path.read_text(encoding="utf-8", errors="replace")
-    if path.suffix.lower() in (".html", ".htm", ".xhtml"):
+    raw = path.read_text(encoding="utf-8-sig", errors="replace")
+    suffix = path.suffix.lower()
+    if suffix in (".html", ".htm", ".xhtml"):
         return html_to_text(raw)
-    lines = [clean(line.lstrip("#>*- \t")) for line in raw.splitlines()]
+    is_markdown = suffix in (".md", ".markdown")
+    lines = [
+        clean((_strip_markdown_emphasis(line) if is_markdown else line).lstrip("#>*- \t"))
+        for line in raw.splitlines()
+    ]
     return "\n".join(line for line in lines if line)
 
 
@@ -214,7 +245,7 @@ def iter_blocks(lines: list[str], start: re.Pattern[str]) -> Iterator[tuple[re.M
 _ARABIC = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufeff]")
 _JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
 _LETTER = re.compile(r"[^\W\d_]")
-_ISO_639_1 = re.compile(r"^[a-z]{2}$")
+_ISO_639_1 = re.compile(r"^[a-z]{2}\Z")
 
 
 def detect_language(text: str, latin: str = "en") -> str:

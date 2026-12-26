@@ -124,9 +124,9 @@ def test_position_mapping():
     assert provs["ecfr:17-CFR-230.999[a]"].position == "ships"  # public-domain
     assert provs["eurlex:32099R0001[article-1]"].position == "ships"  # EUR-Lex-reuse
     assert provs["hkel:zh-Hant/cap999/section/1"].position == "user-files"  # DATA.GOV.HK-terms
-    for licence in ("public-domain", "OGL-3.0", "EUR-Lex-reuse", "PDL-1.0"):
+    for licence in ("public-domain", "OGL-3.0", "EUR-Lex-reuse", "PDL-1.0", "CC-BY-4.0"):
         assert position_for(licence) == "ships"
-    for licence in ("CC-BY-4.0", "OGL-Canada-2.0", "DATA.GOV.HK-terms", None):
+    for licence in ("OGL-Canada-2.0", "DATA.GOV.HK-terms", None):
         assert position_for(licence) == "user-files"
 
 

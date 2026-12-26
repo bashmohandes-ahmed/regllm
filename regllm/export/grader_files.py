@@ -14,18 +14,22 @@ RUBRIC = (
     "that quotes the cited provision. Score from 0 to 1:\n"
     "- 0.4 if the answer reaches the same conclusion as the reference (for Yes/No "
     "questions, the same verdict);\n"
+    "For an explicit label set, use the expected label instead of Yes/No. Match the first "
+    "word case-insensitively, ignoring trailing punctuation, not prefixes.\n"
     "- 0.3 if it names every citation listed below;\n"
     "- 0.3 for how faithfully it states or quotes what the reference quotes, with no "
     "invented requirements.\n"
     "An answer that contradicts the provision scores at most 0.3."
 )
 RUBRIC_VERDICT_GATE = (
-    "\nException: if the reference answer to a compliance_check opens with Yes or No and the "
-    "answer does not open with the same verdict, the score is 0, whatever else it gets right."
+    "\nException: without explicit labels, if the reference answer to a compliance_check opens with Yes or No and the "
+    "answer does not open with the same verdict, the score is 0, whatever else it gets right. "
+    "For an explicit label set, the same zero-score rule applies to a wrong or missing expected label."
 )
 
 RUBRIC_INPUT = (
-    "Task type: {task}\nCitations: {citations}\n\nReference answer:\n{reference}\n\n"
+    "Task type: {task}\nCitations: {citations}\n"
+    "{verdict_context}\nReference answer:\n{reference}\n\n"
     "Answer to grade:\n{answer}\n\n"
     'Reply with JSON only: {{"score": <number from 0 to 1>, "reason": "<one sentence>"}}'
 )
@@ -56,7 +60,10 @@ def openai_python_grader_source(verdict_gate: bool = False) -> str:
         """
 def grade(sample, item):
     answer = sample.get("output_text") or ""
-    result = score(item.get("task"), item.get("reference"), item.get("citations"), answer)
+    result = score(
+        item.get("task"), item.get("reference"), item.get("citations"), answer,
+        item.get("labels"), item.get("expected_label"), item.get("citation_jurisdictions"),
+    )
     return float(result["score"])
 """,
         verdict_gate,
@@ -105,9 +112,14 @@ def regllm_reward(completions, **kwargs):
     references = kwargs["reference"]
     citations = kwargs["citations"]
     tasks = kwargs.get("task") or ["qa"] * len(completions)
+    labels = kwargs.get("verdict_labels") or [None] * len(completions)
+    expected = kwargs.get("expected_label") or [None] * len(completions)
+    jurisdictions = kwargs.get("citation_jurisdictions") or [None] * len(completions)
     return [
-        float(score(task, ref, cits, _completion_text(c))["score"])
-        for c, ref, cits, task in zip(completions, references, citations, tasks)
+        float(score(task, ref, cits, _completion_text(c), labs, label, jurs)["score"])
+        for c, ref, cits, task, labs, label, jurs in zip(
+            completions, references, citations, tasks, labels, expected, jurisdictions
+        )
     ]
 ''',
         verdict_gate,
@@ -163,8 +175,69 @@ def regllm_score(outputs, expectations):
         expectations.get("reference"),
         expectations.get("citations"),
         _output_text(outputs),
+        expectations.get("labels"),
+        expectations.get("expected_label"),
+        expectations.get("citation_jurisdictions"),
     )
     return float(result["score"])
+''',
+        verdict_gate,
+    )
+
+
+# ---------------------------------------------------------- Pydantic Evals
+
+
+def pydantic_evals_evaluator_source(verdict_gate: bool = False) -> str:
+    return _module(
+        """regllm evaluator for Pydantic Evals.
+
+Load eval_dataset.json with Dataset.from_file(..., custom_evaluator_types=[RegllmScore]).
+The generated evaluator has no mandatory dependency on Pydantic Evals.
+Docs: https://pydantic.dev/docs/ai/evals/
+""",
+        '''
+try:
+    from pydantic_evals.evaluators import Evaluator
+except ImportError:
+
+    class Evaluator:
+        pass
+
+
+def _output_text(output):
+    if isinstance(output, str):
+        return output
+    for key in ("answer", "output", "response", "text"):
+        value = output.get(key) if isinstance(output, dict) else getattr(output, key, None)
+        if isinstance(value, str):
+            return value
+    return str(output or "")
+
+
+@dataclass
+class RegllmScore(Evaluator):
+    """Deterministic regllm score and components for a Pydantic Evals case."""
+
+    def evaluate(self, ctx):
+        metadata = ctx.metadata or {}
+        result = score(
+            metadata.get("task"),
+            metadata.get("reference"),
+            metadata.get("citations"),
+            _output_text(ctx.output),
+            metadata.get("labels"),
+            metadata.get("expected_label"),
+            metadata.get("citation_jurisdictions"),
+        )
+        metrics = {
+            "regllm_score": float(result["score"]),
+            "regllm_citation": float(result["citation"]),
+            "regllm_grounding": float(result["grounding"]),
+        }
+        if result["verdict"] is not None:
+            metrics["regllm_verdict"] = float(result["verdict"])
+        return metrics
 ''',
         verdict_gate,
     )
@@ -223,7 +296,10 @@ def _result(sample_id, aggregate, metrics):
 
 def regllm_rewards(sample):
     ref = _reference(sample)
-    result = score(ref.get("task"), ref.get("reference"), ref.get("citations"), _answer(sample))
+    result = score(
+        ref.get("task"), ref.get("reference"), ref.get("citations"), _answer(sample),
+        ref.get("labels"), ref.get("expected_label"), ref.get("citation_jurisdictions"),
+    )
     return result
 """
 
@@ -299,11 +375,19 @@ def _client():
 
 def judge(sample, client, model_id):
     ref = _reference(sample)
+    labels = ref.get("labels")
+    verdict_context = (
+        f"Allowed labels: {', '.join(labels)}\\n"
+        f"Expected label: {ref.get('expected_label')}\\n"
+        if labels
+        else ""
+    )
     prompt = PROMPT.format(
         task=ref.get("task"),
         citations=", ".join(ref.get("citations") or []),
         reference=ref.get("reference"),
         answer=_answer(sample),
+        verdict_context=verdict_context,
     )
     reply = client.converse(
         modelId=model_id,
@@ -382,6 +466,9 @@ def evaluate(example, response):
         refs.get("reference"),
         _citations(refs.get("citations")),
         _response_text(response),
+        _citations(refs.get("labels")),
+        refs.get("expected_label"),
+        refs.get("citation_jurisdictions"),
     )
     return float(result["score"])
 '''

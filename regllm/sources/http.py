@@ -18,6 +18,9 @@ Corporate networks: the default fetcher honours the standard proxy variables
 bundle from ``SSL_CERT_FILE`` / ``SSL_CERT_DIR`` (or ``REQUESTS_CA_BUNDLE``).
 Air-gapped use: an offline client (``offline=True`` or ``REGLLM_OFFLINE=1``)
 refuses every request, so only local files can be read.
+``REGLLM_OFFLINE`` accepts 1/true/yes/on for offline mode, or 0/false/no/off,
+empty or unset for online mode. Values are case-insensitive with surrounding
+whitespace ignored; any other value is an error.
 """
 
 from __future__ import annotations
@@ -117,8 +120,19 @@ def urllib_fetch(url: str, headers: Mapping[str, str], timeout: float = 60.0) ->
 
 
 def offline_from_env(environ: Mapping[str, str] | None = None) -> bool:
+    """Read and validate ``REGLLM_OFFLINE`` before a network source starts."""
     env = os.environ if environ is None else environ
-    return env.get(OFFLINE_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+    value = env.get(OFFLINE_ENV, "")
+    normalised = value.strip().lower()
+    if normalised in ("1", "true", "yes", "on"):
+        return True
+    if normalised in ("", "0", "false", "no", "off"):
+        return False
+    raise SourceError(
+        f"invalid {OFFLINE_ENV} value {value!r}: expected "
+        "1, true, yes, on (offline) or 0, false, no, off (online); "
+        "empty or unset also means online"
+    )
 
 
 def parse_retry_after(value: str | None, now: datetime | None = None) -> float | None:

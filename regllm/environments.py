@@ -147,7 +147,7 @@ def _content_text(content: Any) -> str:
 def score_metrics(record: Record, answer: str) -> dict[str, float]:
     """Score ``answer`` with :func:`regllm.graders.grade` as a flat float dict.
 
-    ``score`` is the reward. ``verdict`` is ``1.0`` or ``0.0`` for Yes/No
+    ``score`` is the reward. ``verdict`` is ``1.0`` or ``0.0`` for labelled or Yes/No
     compliance checks and ``0.0`` when the task has no verdict; read it
     together with the task type.
     """
@@ -201,6 +201,8 @@ def _prompt_text(prompt: Any) -> str:
         return ""
     if isinstance(prompt, str):
         return prompt
+    if isinstance(prompt, Mapping):
+        return response_text(prompt) if prompt.get("role") == "user" else ""
     if isinstance(prompt, Iterable):
         items = list(prompt)
         for item in reversed(items):

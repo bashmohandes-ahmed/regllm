@@ -14,7 +14,15 @@ def test_readme_documents_build_options():
         for action in subcommands.choices["build"]._actions
         for option in action.option_strings
     }
-    expected = {"--templates", "--closed-book", "--eval-fraction", "--max-items"}
+    expected = {
+        "--templates",
+        "--closed-book",
+        "--eval-fraction",
+        "--max-items",
+        "--split-by",
+        "--split-at",
+        "--grounding-threshold",
+    }
 
     assert expected <= build_options
     assert not {option for option in expected if f"`{option}`" not in readme}

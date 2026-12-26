@@ -1,6 +1,8 @@
+import ast
 import csv
 import dataclasses
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import yaml
 
 from regllm.export import ALIASES, TARGETS, ExportError, export, get_target
 from regllm.export.preference import preference_pairs, reverse_verdict
+from regllm.graders import verdict_score
 from regllm.pipeline import build
 from regllm.sources import LocalTextAdapter
 
@@ -97,11 +100,13 @@ def test_registry_has_every_target():
         "axolotl",
         "snowflake",
         "mlflow",
+        "pydantic-evals",
     }
     assert set(TARGETS) == expected
     assert get_target("unsloth").name == "axolotl"
     assert get_target("openai-compatible-rft").name == "azure-foundry-rft"
     assert get_target("databricks").name == "mlflow"
+    assert get_target("pydantic-ai").name == "pydantic-evals"
     assert not set(ALIASES) & set(TARGETS)
 
 
@@ -129,7 +134,12 @@ def test_split_rule_and_provenance(target, many_records, tmp_path):
             assert "eval" in name or "validation" in name, name
             assert rec.split == "eval", (target, name)
         # The sidecar points at a real line of the written file.
-        assert len(rows(out / p["file"])) >= p["line"]
+        if target == "pydantic-evals":
+            cases = json.loads((out / p["file"]).read_text(encoding="utf-8"))["cases"]
+            assert cases[p["line"] - 1]["name"] == rec.id
+            assert p["json_pointer"] == f"/cases/{p['line'] - 1}"
+        else:
+            assert len(rows(out / p["file"])) >= p["line"]
 
 
 def test_provenance_wraps_string_source_url(records):
@@ -147,7 +157,7 @@ def test_provenance_wraps_string_source_url(records):
     assert provenance_fields(with_none)["source_urls"] == []
 
 
-@pytest.mark.parametrize("target", sorted(set(TARGETS) - {"mlflow"}))
+@pytest.mark.parametrize("target", sorted(set(TARGETS) - {"mlflow", "pydantic-evals"}))
 def test_split_train_writes_no_eval_files(target, many_records, tmp_path):
     out, ctx = run(many_records, target, tmp_path, split="train")
     data = [p for p in ctx.written if p.suffix in (".jsonl", ".csv")]
@@ -336,6 +346,37 @@ def test_mlflow(records, tmp_path):
         export(records, "mlflow", tmp_path / "t", split="train")
 
 
+def test_pydantic_evals(records, tmp_path):
+    out, _ = run(records, "pydantic-evals", tmp_path)
+    dataset = json.loads((out / "eval_dataset.json").read_text(encoding="utf-8"))
+    assert dataset["evaluators"] == ["RegllmScore"]
+    expected = [r for r in records if r.split == "eval"]
+    assert len(dataset["cases"]) == len(expected)
+    provenance = rows(out / "provenance.jsonl")
+    assert len(provenance) == len(expected)
+    for i, (case, record, proof) in enumerate(
+        zip(dataset["cases"], expected, provenance, strict=True)
+    ):
+        assert case["name"] == record.id
+        assert case["inputs"]["messages"] == record.messages
+        check_chat(case["inputs"]["messages"], last_role="user")
+        assert case["expected_output"] == record.reference
+        assert case["metadata"] == {
+            "reference": record.reference,
+            "citations": record.citations,
+            "task": record.task,
+            "regllm_id": record.id,
+        }
+        assert proof["regllm_id"] == record.id and proof["citations"] == record.citations
+        assert proof["file"] == "eval_dataset.json" and proof["line"] == i + 1
+        assert proof["json_pointer"] == f"/cases/{i}"
+    assert (out / "regllm_pydantic_evals.py").is_file()
+    target = tmp_path / "train"
+    with pytest.raises(ExportError, match="eval records"):
+        export(records, "pydantic-evals", target, split="train")
+    assert not list(target.glob("eval_dataset.json"))
+
+
 # ------------------------------------------------------------ preferences
 
 
@@ -350,8 +391,12 @@ def test_reversed_verdict_is_the_twin_reference(records):
         assert reverse_verdict(p.rejected) == p.chosen
 
 
-def test_reverse_verdict_without_verdict():
-    assert reverse_verdict("12 CFR 1005.2 provides as follows") is None
+@pytest.mark.parametrize(
+    "reference",
+    ["12 CFR 1005.2 provides as follows", "**Yes_indeed**", '"Nope."', "(Not sure)"],
+)
+def test_reverse_verdict_without_verdict(reference):
+    assert reverse_verdict(reference) is None
 
 
 @pytest.mark.parametrize(
@@ -377,5 +422,120 @@ def test_reverse_verdict_drops_the_old_punctuation(reference, rest):
     assert reverse_verdict(reference) == opening + rest
 
 
+@pytest.mark.parametrize(
+    ("reference", "reversed_answer"),
+    [
+        (
+            "**Yes.** The rule applies.",
+            "No. The statement reverses the requirement. The rule applies.",
+        ),
+        ("**No**, The rule does not apply.", "Yes. The rule does not apply."),
+        (
+            '"Yes." -5% is the floor.',
+            "No. The statement reverses the requirement. -5% is the floor.",
+        ),
+        ('"No." The statement reverses the requirement. See Art. 5.', "Yes. See Art. 5."),
+        (
+            "(Yes) **The rule applies.**",
+            "No. The statement reverses the requirement. **The rule applies.**",
+        ),
+        ('(No) "The rule does not apply."', 'Yes. "The rule does not apply."'),
+    ],
+)
+def test_reverse_verdict_with_formatted_verdict(reference, reversed_answer):
+    assert reverse_verdict(reference) == reversed_answer
+
+
+@pytest.mark.parametrize(
+    ("reference", "rejected"),
+    [
+        (
+            "**Yes.** The rule applies.",
+            "No. The statement reverses the requirement. The rule applies.",
+        ),
+        ('"No." The rule does not apply.', "Yes. The rule does not apply."),
+    ],
+)
+def test_preference_pair_with_formatted_verdict(records, reference, rejected):
+    check = next(r for r in records if r.task == "compliance_check")
+    record = dataclasses.replace(check, reference=reference, metadata={})
+    assert verdict_score(record, reference) == 1
+
+    pairs, skipped = preference_pairs([record])
+
+    assert skipped == 0
+    (pair,) = pairs
+    assert pair.chosen == reference
+    assert pair.rejected == rejected
+    assert verdict_score(record, pair.rejected) == 0
+
+
 def test_export_has_no_heavy_imports():
     assert "pyarrow" not in sys.modules and "mlflow" not in sys.modules
+
+
+@pytest.mark.parametrize(
+    "opening, replacement",
+    [
+        ("**ESCALATE:** ", "**APPROVE:** "),
+        ("Escalate. ", "Approve. "),
+        ("escalate: ", "approve: "),
+    ],
+)
+def test_explicit_label_preference_pair(records, opening, replacement):
+    from dataclasses import replace
+
+    r = next(r for r in records if r.task == "compliance_check")
+    multi = replace(
+        r,
+        reference=opening + r.citations[0],
+        metadata=dict(
+            r.metadata, labels=["approve", "escalate", "modify"], expected_label="escalate"
+        ),
+    )
+    pairs, skipped = preference_pairs([multi])
+    assert skipped == 0
+    (pair,) = pairs
+    assert pair.chosen == multi.reference and pair.rejected == replacement + r.citations[0]
+    assert verdict_score(multi, pair.chosen) == 1
+    assert verdict_score(multi, pair.rejected) == 0
+    assert preference_pairs([replace(multi, reference="No label first.")]) == ([], 1)
+    assert preference_pairs(
+        [replace(multi, metadata={"labels": ["escalate"], "expected_label": "escalate"})]
+    ) == ([], 1)
+
+
+@pytest.mark.parametrize("target", ["trl-sft", "trl-dpo", "trl-grpo"])
+@pytest.mark.parametrize("split", ["train", "eval", "all"])
+def test_trl_readme_uses_only_exported_splits(target, split, records, tmp_path):
+    out, _ = run(records, target, tmp_path, split=split)
+    readme = (out / "README.md").read_text()
+    snippet = re.search(r"```python\n(.*?)```", readme, re.DOTALL).group(1)
+    tree = ast.parse(snippet)
+    loader = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "load_dataset"
+    )
+    files = ast.literal_eval(next(arg.value for arg in loader.keywords if arg.arg == "data_files"))
+    expected = {"train": "train.jsonl", "test": "eval.jsonl"}
+    if split != "all":
+        expected = {
+            key: name
+            for key, name in expected.items()
+            if key == ("train" if split == "train" else "test")
+        }
+    assert files == expected
+    assert all((out / name).is_file() for name in files.values())
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "data"
+        ):
+            assert ast.literal_eval(node.slice) in files
+    assert ("trainer.train()" in snippet) == ("train" in files)
+    if target in {"trl-sft", "trl-dpo"}:
+        assert ("eval_dataset=" in snippet) == (split == "all")

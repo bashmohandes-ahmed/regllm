@@ -4,8 +4,57 @@ from datetime import datetime, timezone
 import pytest
 
 from regllm.errors import SourceError
-from regllm.sources.http import DEFAULT_USER_AGENT, HttpResponse, parse_retry_after
+from regllm.sources.http import (
+    DEFAULT_USER_AGENT,
+    HttpClient,
+    HttpResponse,
+    offline_from_env,
+    parse_retry_after,
+)
 from tests.fakes import FakeFetch, FakeTime, client
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("1", True),
+        ("true", True),
+        ("yes", True),
+        ("on", True),
+        ("", False),
+        ("0", False),
+        ("false", False),
+        ("no", False),
+        ("off", False),
+    ],
+)
+def test_offline_env_accepted_values(value, expected, monkeypatch):
+    for variant in (value, value.title(), f" \t{value.upper()}\n"):
+        assert offline_from_env({"REGLLM_OFFLINE": variant}) is expected
+        monkeypatch.setenv("REGLLM_OFFLINE", variant)
+        assert HttpClient(FakeFetch()).offline is expected
+
+
+def test_offline_env_unset(monkeypatch):
+    monkeypatch.delenv("REGLLM_OFFLINE", raising=False)
+    assert offline_from_env({}) is False
+    assert offline_from_env() is False
+
+
+@pytest.mark.parametrize("value", ["enabled", "y", "offline", "2", "n", " \tEnAbLeD\n"])
+def test_offline_env_rejects_unknown_values(value, monkeypatch):
+    monkeypatch.setenv("REGLLM_OFFLINE", value)
+    with pytest.raises(SourceError, match="REGLLM_OFFLINE") as exc:
+        offline_from_env({"REGLLM_OFFLINE": value})
+    message = str(exc.value)
+    assert repr(value) in message
+    assert "1, true, yes, on" in message
+    assert "0, false, no, off" in message
+    assert "empty or unset" in message
+    fetch = FakeFetch()
+    with pytest.raises(SourceError, match="REGLLM_OFFLINE"):
+        HttpClient(fetch)
+    assert fetch.calls == []
 
 
 def test_retry_after_seconds_and_http_date():

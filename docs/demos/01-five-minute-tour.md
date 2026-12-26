@@ -19,6 +19,7 @@ Expected output (the first run also prints uv installing dependencies):
 uv run regllm build examples/corpus -o out/try/records
 provisions: 5
 records:    21 kept, 0 rejected (train 10, eval 11)
+grounding:  template 0.6, llm 0.3, human 0
 written to: out/try/records
 uv run regllm validate out/try/records
 21/21 records passed heuristic checks, with provisions

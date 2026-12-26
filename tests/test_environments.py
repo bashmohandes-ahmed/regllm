@@ -137,3 +137,22 @@ def test_record_index_resolves_info_then_id_then_prompt():
     assert index.resolve(prompt="Is it allowed?") == record
     with pytest.raises(KeyError):
         index.resolve(info={}, prompt="something else")
+
+
+def test_record_index_resolves_a_single_user_message_prompt():
+    record = _rec()
+    index = RecordIndex([record])
+    user_message = {"role": "user", "content": record.prompt}
+
+    single_message = index.resolve(prompt=user_message)
+    message_list = index.resolve(prompt=[user_message])
+
+    assert single_message == message_list == record
+
+
+def test_record_index_does_not_resolve_a_single_system_message_prompt():
+    record = _rec()
+    index = RecordIndex([record])
+
+    with pytest.raises(KeyError):
+        index.resolve(prompt={"role": "system", "content": record.prompt})

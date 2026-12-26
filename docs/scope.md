@@ -13,7 +13,7 @@ fine-tuning services accept, and scores answers the same way on every service.
 
 | It can | How |
 |---|---|
-| Read regulation from public sources or your own files | Adapters for eCFR, EUR-Lex, legislation.gov.uk, Singapore Statutes Online, India Code, Planalto, the Banco Central do Brasil, Japan's e-Gov law API and the VARA, UAE CMA and Saudi CMA sites. FCA, MAS, SEBI, RBI, IFSCA, CVM, FSA, Japanese Law Translation and most UAE and Saudi texts are read from files you supply. See [sources.md](sources.md). |
+| Read regulation from public sources or your own files | Adapters for eCFR, EUR-Lex, legislation.gov.uk, Singapore Statutes Online, India Code, Planalto, the Banco Central do Brasil, Japan's e-Gov law API, Australia's Federal Register of Legislation and the VARA, UAE CMA and Saudi CMA sites. FCA, MAS, SEBI, RBI, IFSCA, CVM, FSA, Japanese Law Translation and most UAE and Saudi texts are read from files you supply. See [sources.md](sources.md). |
 | Record where every piece of text came from | Each provision keeps its source URL, licence, retrieval date and a content hash. Each exported file comes with a `provenance.jsonl`. |
 | Generate question-and-answer records from the text | Four fixed templates: requirement questions, definitions, Yes/No compliance checks and comparisons between neighbouring provisions. The same input always gives the same output. |
 | Generate extra scenario questions with a model, if you ask it to | Off by default. When you turn it on, provision text is sent to the model you configure. |

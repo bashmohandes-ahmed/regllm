@@ -196,6 +196,21 @@ def test_provision_from_dict_accepts_new_fields():
     assert Provision.from_dict(data).language == "pt"
 
 
+def test_section_lower_and_upper_case_suffix():
+    from regllm.sources._split import split_units
+
+    _, units = split_units(
+        "Section 12a Records\nX shall.\nSection 5 applies to records.\nSection 13\nY.\n"
+    )
+    assert len(units) == 2
+    assert units[0].label == "s12a"
+    assert units[0].heading == "Records"
+    assert "Section 5 applies to records." in units[0].body
+
+    _, units = split_units("Section 12A Something\nZ.\n")
+    assert units[0].label == "s12A"
+
+
 def test_split_units_headings():
     from regllm.sources._split import split_units
 
@@ -211,3 +226,19 @@ def test_split_units_headings():
     )
     assert [(u.label, u.heading) for u in units] == [("1", ""), ("s2", "Records")]
     assert "Article 3 of this Law applies here." in units[0].body
+
+
+def test_split_units_upper_case_headings():
+    from regllm.sources._split import split_units
+
+    kind, units = split_units(
+        "ARTICLE 1 SCOPE\nA test firm shall act.\n"
+        "ARTICLE (2)\nARTICLE 3 of this Law applies here.\n"
+        "SECTION 5: RECORDS\nA test firm shall keep records, as set out in\narticle 1.\n"
+        "Records are kept here."
+    )
+    assert kind == "article"
+    assert [(u.label, u.heading) for u in units] == [("1", "SCOPE"), ("2", ""), ("s5", "RECORDS")]
+    assert units[1].body == "ARTICLE 3 of this Law applies here."
+    # A wrapped line that starts with a lower-case reference is not a heading.
+    assert "article 1." in units[2].body

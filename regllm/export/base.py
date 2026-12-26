@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from regllm.errors import RegllmError
+from regllm.graders import _citation_jurisdictions
 from regllm.schema import Record
 
 EXPORT_SPLITS = ("train", "eval", "all")
@@ -31,7 +32,7 @@ PROVENANCE_FILE = "provenance.jsonl"
 
 VERDICT_GATE_README = """## Verdict gate
 
-This export was written with `--verdict-gate`. For Yes/No compliance checks, the
+This export was written with `--verdict-gate`. For compliance checks with a verdict, the
 grader scores an answer with a wrong or missing verdict as 0, whatever its
 citation and grounding. Other tasks are not affected. Pass `--verdict-gate` to
 `regllm eval` too, so that its scores match this grader.
@@ -49,7 +50,7 @@ class ExportContext:
     split: str = "all"
     #: Write files even when a service's documented record limits are not met.
     ignore_limits: bool = False
-    #: Generated graders score a wrong Yes/No verdict as 0.
+    #: Generated graders score a wrong verdict as 0.
     verdict_gate: bool = False
     written: list[Path] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -156,6 +157,19 @@ def provenance_fields(record: Record) -> dict[str, Any]:
 
 def prompt_messages(record: Record) -> list[dict[str, str]]:
     return [dict(m) for m in record.messages]
+
+
+def verdict_fields(record: Record) -> dict:
+    """Optional explicit verdict metadata suitable for grader rows."""
+    if record.task != "compliance_check" or "labels" not in record.metadata:
+        return {}
+    return {key: record.metadata[key] for key in ("labels", "expected_label")}
+
+
+def jurisdiction_fields(record: Record) -> dict:
+    """``citation_jurisdictions`` for grader rows; empty unless citations span jurisdictions."""
+    jurisdictions = _citation_jurisdictions(record.metadata.get("citation_jurisdictions"))
+    return {"citation_jurisdictions": jurisdictions} if jurisdictions else {}
 
 
 def chat_messages(record: Record) -> list[dict[str, str]]:

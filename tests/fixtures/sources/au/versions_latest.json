@@ -1,0 +1,18 @@
+{
+  "@odata.context": "http://api.prod.legislation.gov.au/v1/$metadata#Versions(titleId,start,retrospectiveStart,end,retrospectiveEnd,isCurrent,isLatest,name,status,registerId,registeredAt,compilationNumber,publishComments,hasUnincorporatedAmendments,reasons)/$entity",
+  "titleId": "C2004A00818",
+  "start": "2026-12-04T00:00:00",
+  "retrospectiveStart": "2026-12-04T00:00:00",
+  "end": "2027-04-08T00:00:00",
+  "retrospectiveEnd": null,
+  "isCurrent": true,
+  "isLatest": true,
+  "name": "Corporations Act 2001",
+  "status": "InForce",
+  "registerId": "C2026C00553",
+  "registeredAt": "2026-12-16T15:03:56.0766120",
+  "compilationNumber": "151",
+  "publishComments": null,
+  "hasUnincorporatedAmendments": false,
+  "reasons": []
+}

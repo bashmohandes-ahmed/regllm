@@ -43,7 +43,7 @@ MANIFEST_SCHEMA = "lexcore-corpus-manifest/1"
 
 #: lexcore licence ids whose text regllm already ships (docs/legal-positions.md).
 #: Anything else stays ``user-files`` until legal-positions.md covers it.
-SHIPS_LICENCES = frozenset({"public-domain", "OGL-3.0", "EUR-Lex-reuse", "PDL-1.0"})
+SHIPS_LICENCES = frozenset({"public-domain", "OGL-3.0", "EUR-Lex-reuse", "PDL-1.0", "CC-BY-4.0"})
 
 #: lexcore ``source`` -> regllm jurisdiction code.
 JURISDICTIONS: Mapping[str, str] = {
