@@ -10,12 +10,19 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from regllm import __version__
-from regllm.checks import run_checks
+from regllm.checks import GROUNDING_THRESHOLD, run_checks
+from regllm.crosswalk import (
+    CROSSWALK_FILE,
+    check_crosswalk_staleness,
+    check_crosswalk_unhashed,
+    load_crosswalk,
+)
 from regllm.errors import EmptyOutputError, RegllmError
 from regllm.evaluate import evaluate
 from regllm.export import ALIASES, TARGETS, export
 from regllm.generate.templates import ALL_TEMPLATES, TemplateConfig
 from regllm.pipeline import PROVISIONS_FILE, RECORDS_FILE, BuildConfig, build
+from regllm.records_source import JsonlRecordSource
 from regllm.schema import (
     POSITION_WARNING,
     Record,
@@ -62,6 +69,14 @@ sources (--source NAME), with their redistribution position (docs/legal-position
                   title (金融商品取引法); optional --articles 24,27-2.
   jp-fsa          ships. FSA notices/guidelines from --path files you saved.
   jp-jlt          user-files. Japanese Law Translation (unofficial) from --path.
+ Australia
+  au-frl          ships. Federal Register of Legislation, CC BY 4.0, one provision
+                  per section. --select C2004A00818 (the title id in the register's
+                  URLs, repeatable); optional --date YYYY-MM-DD for the compilation
+                  in force that day (default: the latest).
+ lexcore pinned corpus
+  lexcore         lexcore's verbatim corpus from --path (a checkout or its corpus/
+                  folder); local files only. ships or user-files per licence.
  United Arab Emirates (Arabic prevails; English recorded as a translation)
   uae-federal     user-files; federal laws from --path. --law-text-ships marks the
                   law's own words 'ships' and strips portal headings and notes
@@ -89,6 +104,9 @@ local files and air-gapped use:
   jp-egov and br-bcb (saved JSON responses), br-planalto, uae-cma, vara and
   ksa-cma (saved pages).
   --offline (or REGLLM_OFFLINE=1) refuses all network access.
+  REGLLM_OFFLINE accepts 1/true/yes/on (offline) or 0/false/no/off, empty or
+  unset (online). Case is ignored and surrounding whitespace is stripped;
+  any other value is an error before a network source starts.
 network settings: HTTPS_PROXY / HTTP_PROXY / NO_PROXY and SSL_CERT_FILE /
   SSL_CERT_DIR (or REQUESTS_CA_BUNDLE) are honoured.
 
@@ -100,6 +118,7 @@ examples:
   regllm build --offline --source fca --path my-handbook-export/ -o out/
   regllm fetch --source jp-egov --act FIEA --articles 24 -o corpus/
   regllm fetch --source br-bcb --act "Resolução BCB 1" -o corpus/
+  regllm fetch --source au-frl --select C2004A00818 -o corpus/
   regllm build --source uae-federal --path aml-law/ --law-text-ships -o out/
 """
 
@@ -125,9 +144,10 @@ def _add_source_args(p: argparse.ArgumentParser, required: bool, plugins: dict[s
         action="append",
         default=[],
         metavar="SPEC",
-        help="ecfr: title=N,part=P[,section=S][,regulator=NAME] (repeatable)",
+        help="ecfr: title=N,part=P[,section=S][,regulator=NAME]; au-frl: title id "
+        "C2004A00818 (repeatable)",
     )
-    g.add_argument("--date", default=None, help="ecfr: point-in-time date YYYY-MM-DD")
+    g.add_argument("--date", default=None, help="ecfr, au-frl: point-in-time date YYYY-MM-DD")
     g.add_argument(
         "--celex",
         action="append",
@@ -226,6 +246,35 @@ def _warn_position(records: list[Record], action: str) -> None:
         )
 
 
+def _add_grounding_arg(p: argparse.ArgumentParser) -> None:
+    defaults = ", ".join(f"{kind}={value:g}" for kind, value in GROUNDING_THRESHOLD.items())
+    p.add_argument(
+        "--grounding-threshold",
+        action="append",
+        default=[],
+        metavar="KIND=SHARE",
+        help="minimum share (0 to 1) of answer words found in the cited text, per generator "
+        f"kind; repeatable (defaults: {defaults}; 0 means no minimum)",
+    )
+
+
+def _grounding_thresholds(specs: Sequence[str]) -> dict[str, float]:
+    thresholds: dict[str, float] = {}
+    for spec in specs:
+        kind, _, value = spec.partition("=")
+        try:
+            thresholds[kind.strip()] = float(value)
+        except ValueError:
+            raise ValueError(
+                f"--grounding-threshold must be KIND=SHARE, for example human=0.1; got {spec!r}"
+            ) from None
+    return thresholds
+
+
+def _format_thresholds(thresholds: dict[str, float]) -> str:
+    return ", ".join(f"{kind} {value:g}" for kind, value in thresholds.items())
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="regllm",
@@ -263,6 +312,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     _add_source_args(b, required=False, plugins=plugins)
     b.add_argument(
+        "--records-from",
+        type=Path,
+        metavar="DIR",
+        help="read finished records from DIR/*.jsonl instead of running generators; "
+        "check citations and provenance against the loaded corpus, then assign splits",
+    )
+    b.add_argument(
         "-o",
         "--out",
         type=Path,
@@ -280,8 +336,30 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument(
         "--eval-fraction",
         type=float,
-        default=0.2,
-        help="share of provisions held out as eval (default: 0.2)",
+        default=None,
+        help="share of provisions held out as eval (default: 0.2); with --split-by time, "
+        "the share of records after the time cut-off; with --split-by group:<field>, "
+        "the share of groups held out; cannot be combined with --split-at",
+    )
+    b.add_argument(
+        "--split-by",
+        default="citation",
+        metavar="MODE",
+        help="how train/eval splits are assigned: citation (default; stable hash per "
+        "provision), time (ordered by metadata['timestamp']; records inherit it from the "
+        "timestamp of the provisions they cite: no built-in source fills a provision's "
+        "timestamp today, local provision files can set it) or "
+        "group:<metadata field> (records sharing that value stay in the same split; the "
+        "field must already be in metadata; built-in keys are instrument and template). "
+        "time and group splits work per record, so the same provision can appear in both "
+        "train and eval",
+    )
+    b.add_argument(
+        "--split-at",
+        default=None,
+        metavar="DATE",
+        help="with --split-by time: ISO 8601 date or datetime; records before it are train "
+        "and records at or after it are eval",
     )
     b.add_argument(
         "--max-items",
@@ -303,6 +381,17 @@ def _parser() -> argparse.ArgumentParser:
         help="allow at most N dropped model calls before exiting non-zero; "
         "default: fail only if no model records are kept. Usable records are always written",
     )
+    b.add_argument(
+        "--crosswalk",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="YAML or JSON cross-jurisdiction crosswalk file; validates links against the "
+        "loaded corpus, writes crosswalk.json, and keeps each connected group of "
+        "linked provisions in one train/eval split under the default citation split",
+    )
+
+    _add_grounding_arg(b)
 
     v = sub.add_parser("validate", help="run schema and heuristic checks on a records file")
     v.add_argument("records", type=Path, help="records JSONL file or build output directory")
@@ -314,6 +403,16 @@ def _parser() -> argparse.ArgumentParser:
         "and provenance against "
         "(default: provisions.jsonl next to the records file, if present)",
     )
+    v.add_argument(
+        "--crosswalk",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="crosswalk YAML or JSON file to check for stale links "
+        "(default: crosswalk.json next to the records file, if present)",
+    )
+
+    _add_grounding_arg(v)
 
     s = sub.add_parser("stats", help="summarise a records file")
     s.add_argument("records", type=Path, help="records JSONL file or build output directory")
@@ -344,7 +443,7 @@ def _parser() -> argparse.ArgumentParser:
     e.add_argument(
         "--verdict-gate",
         action="store_true",
-        help="exported graders score a wrong or missing Yes/No verdict in a compliance check as 0",
+        help="exported graders score a wrong or missing verdict in a compliance check as 0",
     )
 
     ev = sub.add_parser("eval", help="score a model's answers against the records")
@@ -358,7 +457,7 @@ def _parser() -> argparse.ArgumentParser:
     ev.add_argument(
         "--verdict-gate",
         action="store_true",
-        help="score a wrong or missing Yes/No verdict in a compliance check as 0",
+        help="score a wrong or missing verdict in a compliance check as 0",
     )
     return parser
 
@@ -373,7 +472,7 @@ def _check_out_dir(path: Path) -> None:
 
 
 def _cmd_build(args: argparse.Namespace) -> int:
-    if not 0 <= args.eval_fraction < 1:
+    if args.eval_fraction is not None and not 0 <= args.eval_fraction < 1:
         raise ValueError(
             f"--eval-fraction must be at least 0 and less than 1, got {args.eval_fraction}"
         )
@@ -386,8 +485,12 @@ def _cmd_build(args: argparse.Namespace) -> int:
             max_items_per_template=args.max_items,
         ),
         eval_fraction=args.eval_fraction,
+        split_by=args.split_by,
+        split_at=args.split_at,
         llm_model=args.llm_model,
         llm_max_failures=args.llm_max_failures,
+        grounding_thresholds=_grounding_thresholds(args.grounding_threshold),
+        crosswalk_path=args.crosswalk,
     )
     adapters: list[SourceAdapter] = [
         LocalTextAdapter(src, exclude=[args.out]) for src in args.sources
@@ -397,7 +500,8 @@ def _cmd_build(args: argparse.Namespace) -> int:
         adapters.append(named)
     if not adapters:
         raise RegllmError("give at least one source directory or --source NAME")
-    result = build(adapters, config, out_dir=args.out)
+    record_source = JsonlRecordSource(args.records_from) if args.records_from is not None else None
+    result = build(adapters, config, out_dir=args.out, record_source=record_source)
     _warn_position(result.records, "built")
     splits = Counter(r.split for r in result.records)
     print(f"provisions: {len(result.provisions)}")
@@ -405,6 +509,15 @@ def _cmd_build(args: argparse.Namespace) -> int:
         f"records:    {len(result.records)} kept, {len(result.report.failed)} rejected "
         f"(train {splits.get('train', 0)}, eval {splits.get('eval', 0)})"
     )
+    print(f"grounding:  {_format_thresholds(result.report.grounding_thresholds)}")
+    if result.crosswalk is not None:
+        line = f"crosswalk:  {len(result.crosswalk.links)} link(s) ({result.crosswalk.topic})"
+        if result.largest_crosswalk_group is not None:
+            line += (
+                f"; largest connected group: {result.largest_crosswalk_group} "
+                f"provision(s) split together"
+            )
+        print(line)
     if result.llm_report is not None:
         print(result.llm_report.summary())
     print(f"written to: {result.out_dir}")
@@ -458,13 +571,28 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     provisions = read_provisions(prov_path) if prov_path.is_file() else []
     if args.provisions and not provisions:
         raise RegllmError(f"no provisions read from {prov_path}")
-    report = run_checks(records, provisions)
+    report = run_checks(
+        records, provisions, grounding_thresholds=_grounding_thresholds(args.grounding_threshold)
+    )
     for record, fails in report.failed:
         for f in fails:
             print(f"FAIL {record.id} [{f.check}] {f.detail}", file=sys.stderr)
+    cw_path = args.crosswalk or path.parent / CROSSWALK_FILE
+    if args.crosswalk and not cw_path.is_file():
+        raise RegllmError(f"crosswalk file not found: {cw_path}")
+    if args.crosswalk and not provisions:
+        raise RegllmError("--crosswalk needs provisions: pass --provisions")
+    stale_links: list[str] = []
+    if cw_path.is_file() and provisions:
+        cw = load_crosswalk(cw_path)
+        for msg in check_crosswalk_unhashed(cw):
+            print(f"WARN crosswalk {msg}", file=sys.stderr)
+        stale_links = check_crosswalk_staleness(cw, {p.citation: p for p in provisions})
+        for msg in stale_links:
+            print(f"FAIL crosswalk {msg}", file=sys.stderr)
     checked = "with provisions" if provisions else "without provisions (citations unverified)"
     print(f"{len(report.passed)}/{report.total} records passed heuristic checks, {checked}")
-    return 1 if report.failed else 0
+    return 1 if (report.failed or stale_links) else 0
 
 
 def _jurisdiction_labels(record: Record) -> list[str]:
@@ -524,7 +652,16 @@ def _load_records(path: Path) -> list[Record]:
 
 def _cmd_export(args: argparse.Namespace) -> int:
     _check_out_dir(args.out)
+
+    if args.out.resolve() == _records_path(args.records).resolve().parent:
+        raise RegllmError(
+            f"-o {args.out} is the folder that holds the records file; "
+            "export into a separate folder, "
+            f"for example -o {args.out / 'export' / args.to}"
+        )
+
     records = _load_records(args.records)
+
     _warn_position(
         [r for r in records if args.split == "all" or r.split == args.split], "exporting"
     )
@@ -579,8 +716,8 @@ COMMANDS = {
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
     try:
+        args = _parser().parse_args(argv)
         return COMMANDS[args.command](args)
     except (RegllmError, ValueError, OSError) as exc:
         print(f"regllm: error: {exc}", file=sys.stderr)
